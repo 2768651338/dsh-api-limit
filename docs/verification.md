@@ -231,3 +231,12 @@
 - Release：`POST /releases` 创建 `v1.0.0`（正式版，非草稿非预发布，Release id `477087087`），上传资产 `dsh-api-limit-1.0.0.tgz`（35139 字节），API 返回的 `digest` 为 `sha256:322f0c5e118ab2daef7d400930df046921a41f086c7dce85e976f84aaa423c9a`，与本地 `SHA256SUMS` 一致。
 - 公网验证：未登录请求仓库页 `https://github.com/2768651338/dsh-api-limit` 返回 200，标题为 `GitHub - 2768651338/dsh-api-limit: Per-provider balance and quota queries ...`；`GET /repos/.../releases/tags/v1.0.0` 返回 1 个资产、大小与哈希匹配；仓库 `private=false`、默认分支 `main`、topics 与描述均正确。
 - 说明：本机 hosts 仍把 `raw.githubusercontent.com` 指向回环，直连其常见 IP 也不通，所以图片与 raw 文件在本机的浏览器里可能不显示；这是本机网络环境问题，仓库内容与 Release 资产本身已通过 API 哈希核对。
+
+## 2026-12-10 第十九轮：README 多语言与中文仓库介绍
+
+用户要求（原话）：「readme支持多语言，仓库介绍用中文」。
+
+- `README.md` 改为简体中文正文，顶部加语言切换 `简体中文 | [English](README.en.md)`；新增 `README.en.md` 为完整英文版（同样的章节、表格、示例与截图，并修正旧英文段把超时写成 10–120 秒的错误，实际为 3–60 秒）。
+- `package.json` 的 `description` 改为中文；`files` 加入 `README.en.md`，保证以后打包含两份 README。
+- GitHub 仓库描述通过 `PATCH /repos/2768651338/dsh-api-limit` 改为中文：「为 DeepSeek Harness 的每个模型服务商配置专属余额 / 额度查询，内置常用预设与沙箱自定义脚本。」
+- 已发布的 `v1.0.0` 标签与 Release 资产不变（`dsh-api-limit-1.0.0.tgz`，SHA-256 `322f0c5e…`），本轮只改仓库文档与描述，不回写已发布资产。

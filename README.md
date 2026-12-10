@@ -1,5 +1,7 @@
 # DSH API Limit
 
+简体中文 | [English](README.en.md)
+
 ![license](https://img.shields.io/badge/license-MIT-blue) ![version](https://img.shields.io/badge/version-1.0.0-informational)
 
 给 DeepSeek Harness 的每一个模型服务商配置专属的余额 / 额度查询接口，把结果显示在对话输入框下方的一行里。同一个服务商下的所有模型共用一份查询配置，密钥默认复用你已经在设置里保存的那一个。
@@ -161,17 +163,3 @@ docs/usage.md         # 详细使用说明
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
-
-## English
-
-DSH API Limit adds per-provider balance and quota queries to DeepSeek Harness. Configure one query per model provider (shared by every model under it), reuse the API key you already saved, and see the result on a single line under the composer card.
-
-- 6 built-in balance presets (DeepSeek, OpenRouter ×2, StepFun, SiliconFlow CN/Global), 10 Token Plan presets, and a sandboxed custom-script mode.
-- Three query modes: API balance, Token Plan quota, custom script.
-- Optional display fields, 10–120 s timeout, 30-minute polling by default (0 disables auto refresh).
-- Light/dark theme aware; the dock line renders plain text only and never covers the composer controls.
-- Credentials are read from DSH's own credential store; requests go directly to the endpoint you configure, with no telemetry.
-
-Install with `dsh plugin --profile <profile> add https://github.com/2768651338/dsh-api-limit`, then open **Settings → 模型 API 额度**.
-
-Licensed under MIT.
