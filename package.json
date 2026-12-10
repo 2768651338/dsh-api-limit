@@ -1,0 +1,58 @@
+{
+  "name": "dsh-api-limit",
+  "version": "1.0.0",
+  "description": "Per-provider balance and quota queries for DeepSeek Harness model routes, with built-in presets and a sandboxed custom-script mode.",
+  "license": "MIT",
+  "icon": "icon.svg",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "balance",
+    "quota",
+    "usage",
+    "token-plan"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/2768651338/dsh-api-limit.git"
+  },
+  "homepage": "https://github.com/2768651338/dsh-api-limit#readme",
+  "bugs": {
+    "url": "https://github.com/2768651338/dsh-api-limit/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "providers.js",
+    "plans.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs/usage.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test tests/plans.test.mjs tests/http.test.mjs tests/client.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings-plugins"
+      ]
+    }
+  }
+}

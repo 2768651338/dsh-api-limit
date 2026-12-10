@@ -1,0 +1,7 @@
+node_modules/
+*.tgz
+dsh-api-limit-*.tgz
+coverage/
+.DS_Store
+Thumbs.db
+.dsh-code-index/
