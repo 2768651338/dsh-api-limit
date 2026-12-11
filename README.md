@@ -2,7 +2,7 @@
 
 简体中文 | [English](README.en.md)
 
-![license](https://img.shields.io/badge/license-MIT-blue) ![version](https://img.shields.io/badge/version-1.0.0-informational)
+[![npm](https://img.shields.io/npm/v/dsh-api-limit)](https://www.npmjs.com/package/dsh-api-limit) ![downloads](https://img.shields.io/npm/dm/dsh-api-limit) ![license](https://img.shields.io/npm/l/dsh-api-limit)
 
 给 DeepSeek Harness 的每一个模型服务商配置专属的余额 / 额度查询接口，把结果显示在对话输入框下方的一行里。同一个服务商下的所有模型共用一份查询配置，密钥默认复用你已经在设置里保存的那一个。
 
@@ -29,11 +29,14 @@
 
 ## 安装
 
-在 DSH 的插件管理器里添加本仓库地址，或使用命令行：
+已发布到 npm，可以直接按包名安装：
 
 ```bash
-dsh plugin --profile <profile> add https://github.com/2768651338/dsh-api-limit
+npm view dsh-api-limit version   # 1.0.0
+dsh plugin --profile <profile> add dsh-api-limit@1.0.0
 ```
+
+也可以在 DSH 的插件管理器里输入 `dsh-api-limit` 或 `dsh-api-limit@1.0.0` 安装。不使用命令行时，从 [GitHub Release](https://github.com/2768651338/dsh-api-limit/releases/latest) 下载 `dsh-api-limit-1.0.0.tgz`，在插件管理器里选择本地包安装。
 
 升级后如果宿主提示需要重启，重启 DSH 即可。
 

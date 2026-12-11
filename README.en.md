@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | English
 
-![license](https://img.shields.io/badge/license-MIT-blue) ![version](https://img.shields.io/badge/version-1.0.0-informational)
+[![npm](https://img.shields.io/npm/v/dsh-api-limit)](https://www.npmjs.com/package/dsh-api-limit) ![downloads](https://img.shields.io/npm/dm/dsh-api-limit) ![license](https://img.shields.io/npm/l/dsh-api-limit)
 
 Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line under the composer card. One query per provider, shared by all of its models, reusing the API key you already saved.
 
@@ -29,11 +29,14 @@ The same card in the dark theme:
 
 ## Installation
 
-Add this repository in the DSH plugin manager, or use the CLI:
+Published on npm, so you can install it by package name:
 
 ```bash
-dsh plugin --profile <profile> add https://github.com/2768651338/dsh-api-limit
+npm view dsh-api-limit version   # 1.0.0
+dsh plugin --profile <profile> add dsh-api-limit@1.0.0
 ```
+
+You can also type `dsh-api-limit` or `dsh-api-limit@1.0.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.0.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
 
 If the host asks for a restart after upgrading, restart DSH.
 

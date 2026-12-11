@@ -240,3 +240,15 @@
 - `package.json` 的 `description` 改为中文；`files` 加入 `README.en.md`，保证以后打包含两份 README。
 - GitHub 仓库描述通过 `PATCH /repos/2768651338/dsh-api-limit` 改为中文：「为 DeepSeek Harness 的每个模型服务商配置专属余额 / 额度查询，内置常用预设与沙箱自定义脚本。」
 - 已发布的 `v1.0.0` 标签与 Release 资产不变（`dsh-api-limit-1.0.0.tgz`，SHA-256 `322f0c5e…`），本轮只改仓库文档与描述，不回写已发布资产。
+
+## 2026-12-11 第二十轮：发布 npm 与制品核验
+
+用户要求（原话）：「发布到npm」。
+
+- 本机 `~/.npmrc` 里的旧 token 已失效（`npm whoami` 返回 401）。改用 `npm login --auth-type=web` 起后台登录流程，浏览器完成授权后 `whoami` 返回 `txc2768651338`。
+- 首次 `npm publish` 被账号 2FA 拦截：`EOTP`，需要发布级一次性验证码。最终由用户在交互式终端执行 `npm publish --ignore-scripts --access public` 完成发布；本会话未接触验证码。
+- registry 核验（`https://registry.npmjs.org/dsh-api-limit/latest`）：`version = 1.0.0`，`license = MIT`，`description` 为中文，`repository` 指向 GitHub，`maintainers` 为 `txc2768651338`；`dist.integrity = sha512-S2tNZYqBKSm88SISY6Dx7EF0SCuJYSBlT9yQodq+GlUAOFMIXR3G/xlx4KHunBphDC3YkD67ii3sQS6qU2jkTw==`。
+- tarball 核验：`npm view dsh-api-limit dist.tarball` 指向 `https://registry.npmjs.org/dsh-api-limit/-/dsh-api-limit-1.0.0.tgz`；下载后 37348 字节，本地 SHA-256 为 `d1d1dd929b28909abc50079d2d894dc038161211a944d25c8f25deae2b845111`，与 `sha512` 完整性声明一致。解包共 13 个文件：`LICENSE`、`README.en.md`、`README.md`、`client.js`、`cordis.patch.yml`、`docs/usage.md`、`icon.svg`、`index.js`、`locale/en.json`、`locale/zh-CN.json`、`package.json`、`plans.js`、`providers.js`。
+- 制品本身可运行：对解包后的副本执行 `node --check` 于四个入口全部通过；用副本里的 `normalizeQuery` + `queryUsage` 真实请求 `https://registry.npmjs.org/react/latest`、映射 `/dist/unpackedSize`，返回 `178663 字节`，与直连 curl 一致。
+- README 更新：中英文版顶部换成 npm 版本 / 下载量 / 许可证徽章，安装章节改为「npm 包名安装优先，GitHub Release 本地包与源码安装作为备选」。
+- 说明：npm 发布提交了 1.0.0 的同一份源码；发布后只改了 README 与验证文档，版本号保持 1.0.0。
