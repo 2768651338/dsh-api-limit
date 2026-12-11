@@ -270,4 +270,4 @@
 - tarball 核验：从 registry 下载后 39301 字节、SHA-256 `25c7a4f7d178d8712ba57d60f2ad9e9dda9aaf896784aa95f2f525b3ab4590c1`，与本地打包一致；解包 13 个文件，四个入口 `node --check` 通过，`providers.js` 含 `templatePresets` 实现。
 - 发布瞬间 registry 裸 tarball URL 曾被 Cloudflare 缓存成 404（带 `?cb=` 的同一 URL 立即返回 200）；这是 CDN 边缘缓存延迟，不是包缺失。
 - `npm pack dsh-api-limit@1.1.0` 从 registry 重新拉取成功，得到 39301 字节、SHA-256 与本地一致的 tarball，证明缓存过期后安装链路正常。
-- GitHub：提交 `11cb0da`（功能）与 `c767c0e`（验证记录）已推送 `main`，附注标签 `v1.1.0` 指向 `c767c0e`；Release id `477819027` 创建成功，资产 `dsh-api-limit-1.1.0.tgz` 39301 字节，API 返回 `digest = sha256:25c7a4f7d178d8712ba57d60f2ad9e9dda9aaf896784aa95f2f525b3ab4590c1`，与本地一致。
+- GitHub：提交 `11cb0da`（功能）与后续验证记录已推送 `main`，附注标签 `v1.1.0` 指向 1.1.0 的最终提交；Release id `477819027` 创建成功，资产 `dsh-api-limit-1.1.0.tgz` 39301 字节，API 返回 `digest = sha256:25c7a4f7d178d8712ba57d60f2ad9e9dda9aaf896784aa95f2f525b3ab4590c1`，与本地一致。
