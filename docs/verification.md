@@ -285,4 +285,7 @@
 - 全量测试：`DSH_API_LIMIT_LIVE=0 node --test tests/*.test.mjs` → 71 项，68 通过，0 失败，3 跳过；四个入口 `node --check` 通过。
 - 客户端：模板的 Base URL 改为非必填，占位提示可粘贴 `…/v1/chat/completions`，下方说明「留空将复用该服务商在 DSH 设置里配置的请求地址：<地址>」或提示没有可读地址需手填；`missingEndpoint` 文案改为「请填写接口基址，或确认该服务商已在 DSH 设置里配置了请求地址」。
 - 版本 `1.2.0`；`npm pack --ignore-scripts` 生成 13 文件 tarball，`dsh-api-limit-1.2.0.tgz` 本地 SHA-256 `5a92261e8067df5c8d0ae8c0d3d8faed2cc8a0061bfcc68cc071672d4e608dc3`。
+- GitHub Release `v1.2.0`：id `478201073`，资产 `dsh-api-limit-1.2.0.tgz` 40959 字节，API `digest = sha256:5a92261e8067df5c8d0ae8c0d3d8faed2cc8a0061bfcc68cc071672d4e608dc3`，与本地一致；提交 `46dbd20 feat: reuse provider request URL for template base URL`，附注标签 `v1.2.0`。
+- npm 发布：`npm publish` 在非交互终端多次被账号 2FA 拦截（`EOTP`，需要浏览器完成一次性验证码）；最终由用户在终端完成发布。registry 核验 `dist-tags.latest = 1.2.0`，`time.modified = 2026-12-11T14:31:29.293Z`，`dist.integrity = sha512-euyxz5ECTQ1FCTmeyC7H+NfOou0LMy+Lf7a/xqBf8a9lK6zmYYRc/uMWSQHMqNS5Ol6MdxMTaAbvSV/2nszqCA==`，`dist.shasum = d0867f5efa971ab9cc67fc3b992e5fb7745bf0d4`，`dist.unpackedSize = 136251`，13 个文件；npm 会重新打包，因此 `shasum` 与本地 tar 的 SHA-256 不同，属正常。
+- 安装链路：`npm pack dsh-api-limit@1.2.0` 从 registry 重新拉取成功，解包后 `providers.js` 含 3 处 `baseFromRequest`、`client.js` 含「留空将复用该服务商在 DSH 设置里配置的请求地址」提示，`index.js` 与 `providers.js` 的 `node --check` 通过。
 - 未验证项：插件宿主内的运行时解析（需要 DSH 重新加载并批准插件）本轮未执行；已用真实 profile 数据覆盖解析逻辑本身。
