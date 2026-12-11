@@ -271,3 +271,18 @@
 - 发布瞬间 registry 裸 tarball URL 曾被 Cloudflare 缓存成 404（带 `?cb=` 的同一 URL 立即返回 200）；这是 CDN 边缘缓存延迟，不是包缺失。
 - `npm pack dsh-api-limit@1.1.0` 从 registry 重新拉取成功，得到 39301 字节、SHA-256 与本地一致的 tarball，证明缓存过期后安装链路正常。
 - GitHub：提交 `11cb0da`（功能）与后续验证记录已推送 `main`，附注标签 `v1.1.0` 指向 1.1.0 的最终提交；Release id `477819027` 创建成功，资产 `dsh-api-limit-1.1.0.tgz` 39301 字节，API 返回 `digest = sha256:25c7a4f7d178d8712ba57d60f2ad9e9dda9aaf896784aa95f2f525b3ab4590c1`，与本地一致。
+
+## 2026-12-11 第二十二轮：Base URL 复用请求链接与 1.2.0
+
+用户要求（原话）：「接口基址（Base URL）支持复用请求链接」。追问确认后用户选择「两者都要」，同时选了「留空复用服务商已配置的请求地址」。
+
+- 请求链接归一：新增 `baseFromRequest(value)`（providers.js），先用 `endpoint()` 校验公网 `https://`，再循环剥掉 `chat/completions`、`completions`、`responses`、`messages`、`embeddings`、`moderations`、`images/generations`、`audio/speech`、`user/balance`、`api/user/self`、`v1/usage`、`usage` 这些端点段；若剥离的是对话类端点且末尾剩 `/v1`，一并去掉；单独填写的 `…/v1` 保持原样。
+- 模板预设的 `url` 改为可空：`normalizeQuery` 不再在空基址时抛 `missingEndpoint`，保存空基址会成功；`templateUrl` 在真正拼接时才发现没有基址并抛 `missingEndpoint`（调用方 index 会把服务商配置的地址补进来）。
+- 复用服务商地址：新增纯函数 `baseUrlFromDescriptors(provider, entries, descriptors)`（providers.js），index.js 的 `providerBaseUrl()` 通过 `ctx.llm.listConfigurableProviders()` 取 `settingsNs`/`settingsPath`，再用 `ctx.get('settings').describe({ redactSecrets: true })` 的 live 值按路径找 `baseURL`（兼容 `baseUrl`、`url` 与 `{ config: … }` 包装），15 秒缓存；结果只在模板查询且用户留空时使用，解析失败由 `templateUrl` 报 `missingEndpoint`。
+- 桌面槽位里能读到服务商 baseURL 的前提已用真实配置核实：`E:\dsh\profiles\desktop\cordis.patch.yml` 的 `llm-pi-ai` 条目下 6 个服务商带 `baseURL`（`commandcode-2768651338`、`txcapi`、`commandcode1`、`cbaapi`、`cdn01`、`ccai`）。DSH 源码里的 schema 说明确认 `settingsPath` 是「从该命名空间 section root 到服务商 profile 对象的路径，空数组表示整个 section 就是 profile」。
+- 新增 `tests/reuse.test.mjs` 4 个用例（描述符解析、`{config}` 包装与请求链接归一、空配置、非法 `http://` 抛 `endpointNotHttps`）；`tests/live-reuse.test.mjs` 用 `js-yaml` 读取真实 profile 配置，把 6 个服务商的 `baseURL` 逐个喂给解析函数并断言一致（真实配置、真实 YAML 解析，未 mock 逻辑）。
+- 更新 `tests/templates.test.mjs`：空基址允许、请求链接归一、`templateUrl` 无基址报错；`tests/http.test.mjs` 的 providers 形状新增 `reuseUrl`，并新增「模板留空且能读到服务商地址」「无地址时查询报 `missingEndpoint`」两条。
+- 全量测试：`DSH_API_LIMIT_LIVE=0 node --test tests/*.test.mjs` → 71 项，68 通过，0 失败，3 跳过；四个入口 `node --check` 通过。
+- 客户端：模板的 Base URL 改为非必填，占位提示可粘贴 `…/v1/chat/completions`，下方说明「留空将复用该服务商在 DSH 设置里配置的请求地址：<地址>」或提示没有可读地址需手填；`missingEndpoint` 文案改为「请填写接口基址，或确认该服务商已在 DSH 设置里配置了请求地址」。
+- 版本 `1.2.0`；`npm pack --ignore-scripts` 生成 13 文件 tarball，`dsh-api-limit-1.2.0.tgz` 本地 SHA-256 `5a92261e8067df5c8d0ae8c0d3d8faed2cc8a0061bfcc68cc071672d4e608dc3`。
+- 未验证项：插件宿主内的运行时解析（需要 DSH 重新加载并批准插件）本轮未执行；已用真实 profile 数据覆盖解析逻辑本身。

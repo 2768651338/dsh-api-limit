@@ -1,4 +1,4 @@
-import { normalizeQuery, normalizeScript, queryScript, queryUsage, QueryError } from './providers.js';
+import { baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, QueryError } from './providers.js';
 import { normalizePlan, queryPlan, PLAN_LIST } from './plans.js';
 
 export const name = 'api-limit';
@@ -109,6 +109,29 @@ export function apply(ctx, config = {}) {
     while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
   }
 
+  const sharedBaseUrls = new Map();
+  const sharedDescriptors = { at: 0, list: [] };
+
+  function providerBaseUrl(provider) {
+    const hit = sharedBaseUrls.get(provider);
+    if (hit && Date.now() - hit.at < 15000) return hit.url;
+    let value = '';
+    try {
+      const entries = typeof ctx.llm?.listConfigurableProviders === 'function' ? ctx.llm.listConfigurableProviders() : [];
+      const entry = entries.find(item => item.provider === provider);
+      const settingsService = ctx.get('settings');
+      if (entry?.settingsNs && Date.now() - sharedDescriptors.at > 15000) {
+        sharedDescriptors.list = typeof settingsService?.describe === 'function' ? settingsService.describe({ redactSecrets: true }) ?? [] : [];
+        sharedDescriptors.at = Date.now();
+      }
+      value = baseUrlFromDescriptors(provider, entries, sharedDescriptors.list);
+    } catch {
+      value = '';
+    }
+    sharedBaseUrls.set(provider, { at: Date.now(), url: value });
+    return value;
+  }
+
   async function resolveCredential(provider, query) {
     if (query.ref) return (await ctx.credentials.resolve(query.ref))?.value;
     for (const ref of nativeRefs(ctx.llm, provider)) {
@@ -125,7 +148,11 @@ export function apply(ctx, config = {}) {
   }
 
   async function run(provider, saved, signal) {
-    const query = normalizeSaved(saved);
+    let query = normalizeSaved(saved);
+    if (query.kind === 'api' && query.preset !== 'custom' && !query.url) {
+      const shared = providerBaseUrl(provider);
+      if (shared) query = { ...query, url: shared };
+    }
     const needsCredential = query.kind === 'plan' || query.kind === 'script' || query.auth !== 'none';
     const credential = needsCredential ? await resolveCredential(provider, query) : undefined;
     const timeout = settings.timeoutSeconds * 1000;
@@ -189,6 +216,7 @@ export function apply(ctx, config = {}) {
             kind: saved?.kind ?? '',
             preset: saved?.preset ?? '',
             url: saved?.url ?? saved?.baseUrl ?? '',
+            reuseUrl: saved?.kind === undefined || saved?.kind === 'api' ? providerBaseUrl(id) : '',
           };
         }),
         plans: PLAN_LIST,

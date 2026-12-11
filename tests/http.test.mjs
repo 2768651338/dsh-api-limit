@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apply } from '../index.js';
 
-function harness({ config = {}, inherited, credential } = {}) {
+function harness({ config = {}, inherited, credential, configurable, settings } = {}) {
   const store = { config: structuredClone(config), handler: undefined, secrets: new Map(), warnings: [], dispose: undefined };
   const ctx = {
     fiber: { entry: { id: 'api-limit' } },
@@ -32,8 +32,9 @@ function harness({ config = {}, inherited, credential } = {}) {
     },
     llm: {
       listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],
-      listConfigurableProviders: () => [{ provider: 'deepseek', displayName: 'DeepSeek', nativeAuth: { env: ['DEEPSEEK_API_KEY'], oauth: false } }],
+      listConfigurableProviders: () => configurable ?? [{ provider: 'deepseek', displayName: 'DeepSeek', nativeAuth: { env: ['DEEPSEEK_API_KEY'], oauth: false } }],
     },
+    get: name => (name === 'settings' && settings ? { describe: () => settings } : undefined),
     connection: { fetch: { register: handler => { store.handler = handler; return () => {}; } } },
     on(event, handler) {
       if (event === 'dispose') store.dispose = handler;
@@ -59,7 +60,7 @@ test('providers action returns token plan list, reusable credential names and de
   assert.equal(body.plans.length, 10);
   assert.deepEqual(body.providers, [{
     id: 'deepseek', name: 'DeepSeek', refs: ['DEEPSEEK_API_KEY'],
-    enabled: false, kind: '', preset: '', url: '',
+    enabled: false, kind: '', preset: '', url: '', reuseUrl: '',
   }]);
   assert.deepEqual(body.settings, {
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
@@ -75,7 +76,7 @@ test('providers marks which providers have balance queries enabled', async () =>
   const { body } = await app.call({ action: 'providers' });
   assert.deepEqual(body.providers[0], {
     id: 'deepseek', name: 'DeepSeek', refs: ['DEEPSEEK_API_KEY'],
-    enabled: true, kind: 'plan', preset: 'kimi', url: '',
+    enabled: true, kind: 'plan', preset: 'kimi', url: '', reuseUrl: '',
   });
 });
 
@@ -358,4 +359,23 @@ test('custom endpoints report the precise reason they were rejected', async () =
     assert.equal(body.error, error, url);
   }
   assert.equal(app.config.providers, undefined, 'rejected addresses never reach the store');
+});
+
+test('template config may leave the base URL empty and reuse the provider request address', async () => {
+  const app = harness({
+    configurable: [{ provider: 'deepseek', displayName: 'DeepSeek', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'deepseek'], nativeAuth: { env: ['DEEPSEEK_API_KEY'], oauth: false } }],
+    settings: [{ ns: 'llm-pi-ai', value: { providers: { deepseek: { baseURL: 'https://api.example.com/v1' } } } }],
+  });
+  const saved = await app.call({ action: 'save', provider: 'deepseek', query: { preset: 'general', auth: 'bearer', ref: '' } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.query.url, '');
+  const { body } = await app.call({ action: 'providers' });
+  assert.equal(body.providers[0].reuseUrl, 'https://api.example.com/v1');
+});
+
+test('querying a template without a base URL explains what is missing', async () => {
+  const app = harness({ config: { providers: { deepseek: { kind: 'api', preset: 'general', auth: 'bearer' } } } });
+  const { status, body } = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(status, 400);
+  assert.equal(body.error, 'missingEndpoint');
 });

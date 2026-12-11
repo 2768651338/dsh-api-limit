@@ -1,17 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeQuery, templateMetrics, templateUrl } from '../providers.js';
+import { baseFromRequest, normalizeQuery, templateMetrics, templateUrl } from '../providers.js';
 
 const base = 'https://api.example.com';
 
-test('template presets require a public https base URL', () => {
-  for (const preset of ['general', 'newapi', 'sub2api']) {
-    assert.throws(() => normalizeQuery({ preset, auth: 'bearer' }), { code: 'missingEndpoint' });
+test('template presets accept an empty base URL but still validate a pasted one', () => {
+  for (const preset of ['general', 'sub2api']) {
+    assert.deepEqual(normalizeQuery({ preset, auth: 'bearer' }), { preset, auth: 'bearer', ref: '', url: '', userId: '' });
     assert.throws(() => normalizeQuery({ preset, auth: 'bearer', url: 'http://api.example.com' }), { code: 'endpointNotHttps' });
     assert.throws(() => normalizeQuery({ preset, auth: 'bearer', url: 'https://127.0.0.1' }), { code: 'endpointNotPublicName' });
     assert.throws(() => normalizeQuery({ preset, auth: 'bearer', url: `${base}?a=1` }), { code: 'endpointHasParameters' });
     assert.throws(() => normalizeQuery({ preset, auth: 'x-api-key', url: base }), { code: 'invalidAuth' });
   }
+  assert.throws(() => normalizeQuery({ preset: 'newapi', auth: 'bearer' }), { code: 'invalidUserId' });
+  assert.throws(() => normalizeQuery({ preset: 'newapi', auth: 'bearer', url: base }), { code: 'invalidUserId' });
+});
+
+test('pasted request links collapse to a base URL', () => {
+  assert.equal(baseFromRequest('https://relay.example.com/v1/chat/completions'), 'https://relay.example.com');
+  assert.equal(baseFromRequest('https://relay.example.com/v1/chat/completions/'), 'https://relay.example.com');
+  assert.equal(baseFromRequest('https://relay.example.com/openai/v1/completions'), 'https://relay.example.com/openai');
+  assert.equal(baseFromRequest('https://relay.example.com/v1/responses'), 'https://relay.example.com');
+  assert.equal(baseFromRequest('https://relay.example.com/v1'), 'https://relay.example.com/v1');
+  assert.equal(baseFromRequest('https://relay.example.com/api/v1'), 'https://relay.example.com/api/v1');
+  assert.equal(baseFromRequest('https://relay.example.com/user/balance'), 'https://relay.example.com');
+  assert.equal(baseFromRequest('https://relay.example.com/api/user/self'), 'https://relay.example.com');
+  assert.equal(baseFromRequest('https://relay.example.com/v1/usage'), 'https://relay.example.com');
+  assert.equal(normalizeQuery({ preset: 'general', auth: 'bearer', url: 'https://relay.example.com/v1/chat/completions' }).url,
+    'https://relay.example.com');
+  assert.throws(() => baseFromRequest('http://relay.example.com/v1/chat/completions'), { code: 'endpointNotHttps' });
+});
+
+test('template URLs refuse to build without a base', () => {
+  assert.throws(() => templateUrl({ preset: 'general', url: '' }), { code: 'missingEndpoint' });
+  assert.throws(() => templateUrl({ preset: 'sub2api' }), { code: 'missingEndpoint' });
 });
 
 test('newapi requires a numeric user id', () => {

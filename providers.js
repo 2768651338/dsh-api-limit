@@ -34,6 +34,55 @@ export function endpoint(value, allowQuery = false) {
   return url;
 }
 
+const ENDPOINT_SUFFIXES = [
+  ['chat', 'completions'],
+  ['completions'],
+  ['responses'],
+  ['messages'],
+  ['embeddings'],
+  ['moderations'],
+  ['images', 'generations'],
+  ['audio', 'speech'],
+  ['user', 'balance'],
+  ['api', 'user', 'self'],
+  ['v1', 'usage'],
+  ['usage'],
+];
+const CONVERSATION_SUFFIXES = new Set(['chat/completions', 'completions', 'responses', 'messages']);
+
+export function baseFromRequest(value) {
+  const url = endpoint(value);
+  const segments = url.pathname.split('/').filter(Boolean);
+  let conversation = false;
+  let stripped = false;
+  while (segments.length > 0) {
+    const suffix = ENDPOINT_SUFFIXES.find(parts => parts.every((part, index) => segments[segments.length - parts.length + index] === part));
+    if (!suffix) break;
+    const removed = segments.splice(segments.length - suffix.length, suffix.length).join('/');
+    if (!stripped) conversation = CONVERSATION_SUFFIXES.has(removed);
+    stripped = true;
+  }
+  if (conversation && segments[segments.length - 1]?.toLowerCase() === 'v1') segments.pop();
+  const base = `${url.origin}${segments.length > 0 ? `/${segments.join('/')}` : ''}`;
+  return base.replace(/\/+$/, '');
+}
+
+export function baseUrlFromDescriptors(provider, entries, descriptors) {
+  const entry = (Array.isArray(entries) ? entries : []).find(item => item?.provider === provider);
+  if (!entry?.settingsNs || !Array.isArray(entry.settingsPath)) return '';
+  const descriptor = (Array.isArray(descriptors) ? descriptors : []).find(item => item?.ns === entry.settingsNs);
+  const roots = [descriptor?.value, descriptor?.value?.config].filter(item => item && typeof item === 'object');
+  for (const root of roots) {
+    let node = root;
+    for (const key of entry.settingsPath) node = node?.[key];
+    const raw = node?.baseURL ?? node?.baseUrl ?? node?.url;
+    if (typeof raw === 'string' && raw.trim()) {
+      return baseFromRequest(raw.trim());
+    }
+  }
+  return '';
+}
+
 export function normalizeQuery(input) {
   if (!input || typeof input !== 'object') throw new QueryError('invalidQuery');
   const { preset, auth } = input;
@@ -49,8 +98,7 @@ export function normalizeQuery(input) {
     if (!templatePresets.has(preset)) return { preset, auth, ref };
     const rawUrl = typeof input.url === 'string' ? input.url : '';
     if (rawUrl.length > 2048) throw new QueryError('invalidEndpoint');
-    if (!rawUrl.trim()) throw new QueryError('missingEndpoint');
-    const url = endpoint(rawUrl.trim()).href.replace(/\/$/, '');
+    const url = rawUrl.trim() ? baseFromRequest(rawUrl.trim()) : '';
     let userId = '';
     if (preset === 'newapi') {
       userId = typeof input.userId === 'string' ? input.userId.trim() : '';
@@ -78,7 +126,8 @@ export function normalizeQuery(input) {
 }
 
 export function templateUrl(query) {
-  const base = String(query.url).replace(/\/+$/, '');
+  const base = String(query.url ?? '').replace(/\/+$/, '');
+  if (!base) throw new QueryError('missingEndpoint', 400, undefined, '该服务商没有配置请求地址，请在设置中填写接口基址。');
   if (query.preset === 'sub2api') return `${base.replace(/\/v1$/i, '')}/v1/usage`;
   return `${base}${query.preset === 'general' ? '/user/balance' : '/api/user/self'}`;
 }

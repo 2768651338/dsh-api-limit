@@ -35,7 +35,9 @@
 
 阶跃星辰和 SiliconFlow 的接口与余额字段参考 [CC Switch 的余额查询实现](https://github.com/farion1231/cc-switch/blob/main/src-tauri/src/services/balance.rs)。
 
-三个模板类预设（通用模板、New API、Sub2API）只需填写中转站基址，路径由插件拼接，接口地址同样要求公网 `https://`。通用模板请求 `{{baseUrl}}/user/balance` 并读取 `balance`；New API 请求 `{{baseUrl}}/api/user/self`，额外需要填写后台上看到的数字用户 ID（作为 `New-Api-User` 请求头），额度按 `1 USD = 500000 quota` 换算，读取 `quota`、`used_quota` 与两者之和；Sub2API 会先去掉基址末尾的 `/v1`，再请求 `{{baseUrl}}/v1/usage`，读取 `remaining`、`quota.limit`、`quota.used` 与 `quota.unit`，当 `remaining` 为 -1 时视为不限量订阅，只显示账单金额。
+三个模板类预设（通用模板、New API、Sub2API）的接口基址有两种填法，路径都由插件拼接，接口地址同样要求公网 `https://`。通用模板请求 `{{baseUrl}}/user/balance` 并读取 `balance`；New API 请求 `{{baseUrl}}/api/user/self`，额外需要填写后台上看到的数字用户 ID（作为 `New-Api-User` 请求头），额度按 `1 USD = 500000 quota` 换算，读取 `quota`、`used_quota` 与两者之和；Sub2API 会先去掉基址末尾的 `/v1`，再请求 `{{baseUrl}}/v1/usage`，读取 `remaining`、`quota.limit`、`quota.used` 与 `quota.unit`，当 `remaining` 为 -1 时视为不限量订阅，只显示账单金额。
+
+**复用请求链接**：可以直接把中转站或服务商给出的完整请求链接粘进「接口基址」，插件会先校验它是公网 `https://` 地址，再逐段剥掉端点部分——`/chat/completions`、`/completions`、`/responses`、`/messages`、`/embeddings`、`/moderations`、`/images/generations`、`/audio/speech`、`/user/balance`、`/api/user/self`、`/v1/usage` 等；如果剥掉的是对话类端点，链接末尾剩余的 `/v1` 也会一并去掉（`https://relay.example/v1/chat/completions` → `https://relay.example`），而单独填写的 `https://relay.example/v1` 会原样保留。**留空**则复用该模型服务商在 DSH 设置里已经配置的请求地址：插件通过 `llm.listConfigurableProviders()` 找到该服务商的 `settingsNs` 与 `settingsPath`，再从 `settings.describe({ redactSecrets: true })` 的 live 配置里读出 `baseURL`（兼容 `baseUrl`、`url` 字段与 `{ config: … }` 包装），结果缓存 15 秒。服务商没有可读地址时，保存仍会成功，查询时以 `missingEndpoint` 提示手动填写；读到的地址不合法（例如 `http://` 或 IP）同样不会用于请求。
 
 自定义接口通过 HTTPS GET 返回 JSON，响应字段以 `/` 分隔路径，例如 `/data/balance` 和 `/balances/0/remaining`。至少填写一个数值字段。接口地址使用公网域名，直接填写最终地址。
 
