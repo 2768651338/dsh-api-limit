@@ -28,9 +28,14 @@
 | 余额查询 | 阶跃星辰账户余额 | 账户余额（CNY） | 阶跃星辰 API 密钥 |
 | 余额查询 | 硅基流动中国站余额 | 账户总余额（CNY） | 中国站 API 密钥 |
 | 余额查询 | SiliconFlow 国际站余额 | 账户总余额（USD） | 国际站 API 密钥 |
+| 通用模板 | 通用模板 | 响应中的 `balance`（USD） | Bearer |
+| 模板 | New API | 剩余、已使用、限额（quota ÷ 500000） | Bearer + `New-Api-User` |
+| 模板 | Sub2API | 剩余、已使用、限额 | Bearer |
 | 自定义 | 自定义接口 | 由字段路径决定 | Bearer、`X-API-Key` 或无认证 |
 
 阶跃星辰和 SiliconFlow 的接口与余额字段参考 [CC Switch 的余额查询实现](https://github.com/farion1231/cc-switch/blob/main/src-tauri/src/services/balance.rs)。
+
+三个模板类预设（通用模板、New API、Sub2API）只需填写中转站基址，路径由插件拼接，接口地址同样要求公网 `https://`。通用模板请求 `{{baseUrl}}/user/balance` 并读取 `balance`；New API 请求 `{{baseUrl}}/api/user/self`，额外需要填写后台上看到的数字用户 ID（作为 `New-Api-User` 请求头），额度按 `1 USD = 500000 quota` 换算，读取 `quota`、`used_quota` 与两者之和；Sub2API 会先去掉基址末尾的 `/v1`，再请求 `{{baseUrl}}/v1/usage`，读取 `remaining`、`quota.limit`、`quota.used` 与 `quota.unit`，当 `remaining` 为 -1 时视为不限量订阅，只显示账单金额。
 
 自定义接口通过 HTTPS GET 返回 JSON，响应字段以 `/` 分隔路径，例如 `/data/balance` 和 `/balances/0/remaining`。至少填写一个数值字段。接口地址使用公网域名，直接填写最终地址。
 

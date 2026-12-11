@@ -6,7 +6,7 @@
 
 给 DeepSeek Harness 的每一个模型服务商配置专属的余额 / 额度查询接口，把结果显示在对话输入框下方的一行里。同一个服务商下的所有模型共用一份查询配置，密钥默认复用你已经在设置里保存的那一个。
 
-内置 6 个 API 余额预设、10 个 Token Plan 额度预设，也可以写一段沙箱脚本自己解析任意接口。
+内置 9 个 API 余额预设（含通用模板、New API、Sub2API）、10 个 Token Plan 额度预设，也可以写一段沙箱脚本自己解析任意接口。
 
 ![设置页](assets/settings-light.png)
 
@@ -15,7 +15,7 @@
 - **按服务商配置，而不是按模型**：同一服务商下的模型共用一份额度查询，不用为每个模型重复填写。
 - **默认复用现有凭据**：读取 DSH 凭据存储里该服务商已保存的 API Key；只有勾选「使用新的密钥」才会写入独立的插件凭据。
 - **三种查询模式**：API 余额接口、Token Plan 额度接口、自定义脚本。
-- **内置预设**：DeepSeek、OpenRouter、阶跃星辰、硅基流动（中国站 / 国际站）、Kimi For Coding、智谱 GLM、智谱 GLM 团队版、MiniMax、ZenMux、OpenCode Go、Command Code、Ollama Cloud、小米 MiMo Token Plan、火山方舟。
+- **内置预设**：DeepSeek、OpenRouter、阶跃星辰、硅基流动（中国站 / 国际站）、通用模板、New API、Sub2API、Kimi For Coding、智谱 GLM、智谱 GLM 团队版、MiniMax、ZenMux、OpenCode Go、Command Code、Ollama Cloud、小米 MiMo Token Plan、火山方舟。
 - **额度行**：注册在输入框卡片下方，只占一行，不遮挡目标模式提示、编辑器或斜杠菜单；按服务商逐项显示，悬停可看完整明细。
 - **可选显示字段**：服务商名称、余额与额度数值、5 小时窗口、周窗口、月窗口、其他计划窗口，可分别开关。
 - **自动刷新**：默认 30 分钟查询一次，可设为 0 关闭；超时时间默认 10 秒。
@@ -70,6 +70,11 @@ dsh plugin --profile <profile> add ./dsh-api-limit
 | 阶跃星辰 | `api.stepfun.com/v1/accounts` | 余额 |
 | 硅基流动（中国站） | `api.siliconflow.cn/v1/user/info` | 总余额 |
 | 硅基流动（国际站） | `api.siliconflow.com/v1/user/info` | 总余额 |
+| 通用模板 | `{{baseUrl}}/user/balance` | 余额（USD） |
+| New API | `{{baseUrl}}/api/user/self` | 剩余、已使用、限额（quota ÷ 500000） |
+| Sub2API | `{{baseUrl}}/v1/usage` | 剩余、已使用、限额 |
+
+三个模板类预设只需填中转站基址：通用模板读取响应里的 `balance`；New API 还需要填 New API 用户 ID（作为 `New-Api-User` 请求头），额度按 1 USD = 500000 quota 换算；Sub2API 会自动去掉基址末尾的 `/v1` 再拼 `/v1/usage`，订阅不限量（`remaining` 为 -1）时只显示账单金额。
 
 ### Token Plan 额度预设
 

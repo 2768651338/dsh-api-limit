@@ -14,6 +14,7 @@ export class QueryError extends Error {
 }
 
 const measureKeys = ['balance', 'remaining', 'limit', 'used'];
+const templatePresets = new Set(['general', 'newapi', 'sub2api']);
 const presets = {
   deepseek: 'https://api.deepseek.com/user/balance',
   openrouterKey: 'https://openrouter.ai/api/v1/key',
@@ -36,7 +37,7 @@ export function endpoint(value, allowQuery = false) {
 export function normalizeQuery(input) {
   if (!input || typeof input !== 'object') throw new QueryError('invalidQuery');
   const { preset, auth } = input;
-  if (preset !== 'custom' && !Object.hasOwn(presets, preset)) throw new QueryError('invalidQuery');
+  if (preset !== 'custom' && !Object.hasOwn(presets, preset) && !templatePresets.has(preset)) throw new QueryError('invalidQuery');
   if (!['bearer', 'x-api-key', 'none'].includes(auth) || (preset !== 'custom' && auth !== 'bearer')) {
     throw new QueryError('invalidAuth');
   }
@@ -44,7 +45,19 @@ export function normalizeQuery(input) {
   if (ref && (!/^[A-Za-z0-9_][A-Za-z0-9_./:-]{0,127}$/.test(ref) || auth === 'none')) {
     throw new QueryError('invalidCredentialRef');
   }
-  if (preset !== 'custom') return { preset, auth, ref };
+  if (preset !== 'custom') {
+    if (!templatePresets.has(preset)) return { preset, auth, ref };
+    const rawUrl = typeof input.url === 'string' ? input.url : '';
+    if (rawUrl.length > 2048) throw new QueryError('invalidEndpoint');
+    if (!rawUrl.trim()) throw new QueryError('missingEndpoint');
+    const url = endpoint(rawUrl.trim()).href.replace(/\/$/, '');
+    let userId = '';
+    if (preset === 'newapi') {
+      userId = typeof input.userId === 'string' ? input.userId.trim() : '';
+      if (!/^[0-9]{1,20}$/.test(userId)) throw new QueryError('invalidUserId');
+    }
+    return { preset, auth, ref, url, userId };
+  }
   const rawUrl = typeof input.url === 'string' ? input.url : '';
   if (rawUrl.length > 2048) throw new QueryError('invalidEndpoint');
   if (!rawUrl.trim()) throw new QueryError('missingEndpoint');
@@ -62,6 +75,43 @@ export function normalizeQuery(input) {
   }
   if (Object.keys(paths).length === 0) throw new QueryError('missingPaths');
   return { preset, auth, ref, url, unit, paths };
+}
+
+export function templateUrl(query) {
+  const base = String(query.url).replace(/\/+$/, '');
+  if (query.preset === 'sub2api') return `${base.replace(/\/v1$/i, '')}/v1/usage`;
+  return `${base}${query.preset === 'general' ? '/user/balance' : '/api/user/self'}`;
+}
+
+export function templateMetrics(preset, data) {
+  if (preset === 'general') {
+    if (!isAmount(data?.balance)) throw new QueryError('mappingMismatch', 502);
+    return { metrics: [metric('remaining', data.balance, 'USD', 'account')] };
+  }
+  if (preset === 'newapi') {
+    const body = data?.data;
+    if (data?.success !== true || !body || !isAmount(body.quota)) throw new QueryError('mappingMismatch', 502);
+    const remaining = body.quota / 500000;
+    const used = isAmount(body.used_quota) ? body.used_quota / 500000 : 0;
+    return {
+      metrics: [metric('remaining', remaining, 'USD', 'account'), metric('used', used, 'USD', 'account'),
+        metric('limit', remaining + used, 'USD', 'account')],
+    };
+  }
+  if (preset === 'sub2api') {
+    if (data?.isValid === false) throw new QueryError('invalidResponse', 502);
+    const quota = data?.quota ?? {};
+    const unit = typeof data?.unit === 'string' ? data.unit : typeof quota.unit === 'string' ? quota.unit : 'USD';
+    if (!/^[\p{L}\p{N} $€¥£%._/-]{1,24}$/u.test(unit)) throw new QueryError('invalidResponse', 502);
+    const metrics = [];
+    if (isAmount(data?.remaining) && data.remaining >= 0) metrics.push(metric('remaining', data.remaining, unit));
+    if (isAmount(quota.limit) && quota.limit > 0) {
+      if (isAmount(quota.used)) metrics.push(metric('used', quota.used, unit));
+      metrics.push(metric('limit', quota.limit, unit));
+    }
+    return { metrics };
+  }
+  throw new QueryError('invalidQuery');
 }
 
 const blocked = new BlockList();
@@ -201,6 +251,10 @@ function metricsFor(query, data) {
       }
       break;
     }
+    case 'general':
+    case 'newapi':
+    case 'sub2api':
+      return templateMetrics(query.preset, data);
     case 'custom': {
       const metrics = Object.entries(query.paths).map(([key, path]) => metric(key, atPointer(data, path), query.unit));
       if (metrics.every(({ value }) => isAmount(value))) return { metrics };
@@ -211,13 +265,17 @@ function metricsFor(query, data) {
 }
 
 export async function queryUsage(query, credential, parentSignal, timeoutMs = 12_000) {
-  const url = endpoint(query.url ?? presets[query.preset]);
+  const url = endpoint(templatePresets.has(query.preset) ? templateUrl(query) : (query.url ?? presets[query.preset]));
   const headers = { Accept: 'application/json', 'Accept-Encoding': 'identity' };
   if (query.auth !== 'none') {
     if (!credential) throw new QueryError('missingCredential');
     if (!/^[\x21-\x7e]{1,4096}$/.test(credential)) throw new QueryError('invalidCredential');
     if (query.auth === 'bearer') headers.Authorization = `Bearer ${credential}`;
     else headers['X-API-Key'] = credential;
+  }
+  if (query.preset === 'newapi') {
+    headers['Content-Type'] = 'application/json';
+    headers['New-Api-User'] = query.userId;
   }
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline;

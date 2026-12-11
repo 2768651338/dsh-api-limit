@@ -1,6 +1,6 @@
 {
   "name": "dsh-api-limit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "为 DeepSeek Harness 的每个模型服务商配置专属余额 / 额度查询，内置常用预设与沙箱自定义脚本。",
   "license": "MIT",
   "icon": "icon.svg",

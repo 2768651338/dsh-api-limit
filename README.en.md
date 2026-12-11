@@ -6,7 +6,7 @@
 
 Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line under the composer card. One query per provider, shared by all of its models, reusing the API key you already saved.
 
-It ships 6 API balance presets, 10 Token Plan quota presets, and a sandboxed custom-script mode for any other JSON endpoint.
+It ships 9 API balance presets (including a generic template, New API and Sub2API), 10 Token Plan quota presets, and a sandboxed custom-script mode for any other JSON endpoint.
 
 ![Settings page](assets/settings-light.png)
 
@@ -15,7 +15,7 @@ It ships 6 API balance presets, 10 Token Plan quota presets, and a sandboxed cus
 - **Configure per provider, not per model**: every model under a provider shares one query configuration, so you never fill it in twice.
 - **Reuse existing credentials by default**: the plugin reads the provider's saved API key from DSH's credential store; an independent plugin credential is written only when you tick "use a new key".
 - **Three query modes**: API balance endpoint, Token Plan quota endpoint, custom script.
-- **Built-in presets**: DeepSeek, OpenRouter, StepFun, SiliconFlow (China / Global), Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine.
+- **Built-in presets**: DeepSeek, OpenRouter, StepFun, SiliconFlow (China / Global), generic template, New API, Sub2API, Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine.
 - **Dock line**: registered under the composer card, one line tall, never covering the target-mode hint, the editor or the slash menu; one entry per provider, hover for the full breakdown.
 - **Optional display fields**: provider name, balance/quota values, 5-hour window, weekly window, monthly window and other plan windows, each toggled independently.
 - **Auto refresh**: every 30 minutes by default, set to 0 to disable; request timeout defaults to 10 seconds.
@@ -70,6 +70,11 @@ Requires DeepSeek Harness on desktop or web. The plugin registers the `settings.
 | StepFun | `api.stepfun.com/v1/accounts` | balance |
 | SiliconFlow (China) | `api.siliconflow.cn/v1/user/info` | total balance |
 | SiliconFlow (Global) | `api.siliconflow.com/v1/user/info` | total balance |
+| Generic template | `{{baseUrl}}/user/balance` | balance (USD) |
+| New API | `{{baseUrl}}/api/user/self` | remaining, used, limit (quota ÷ 500000) |
+| Sub2API | `{{baseUrl}}/v1/usage` | remaining, used, limit |
+
+The three template presets only need the relay base URL: the generic template reads `balance`; New API additionally needs the numeric New API user id sent as `New-Api-User`, and converts quota at 1 USD = 500000 quota; Sub2API strips a trailing `/v1` and then appends `/v1/usage`, showing only the billed amount when the subscription is unlimited (`remaining` is -1).
 
 ### Token Plan presets
 

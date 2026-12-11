@@ -5,20 +5,22 @@ window.__ModuleLoader__.load({
     const presets = {
       deepseek: 'DeepSeek 账户余额', openrouterKey: 'OpenRouter 密钥额度', openrouterCredits: 'OpenRouter 账户余额',
       stepfun: '阶跃星辰 账户余额', siliconflowCn: '硅基流动 中国站余额', siliconflowGlobal: 'SiliconFlow 国际站余额',
+      general: '通用模板：/user/balance', newapi: 'New API：/api/user/self', sub2api: 'Sub2API：/v1/usage',
       custom: '自定义接口',
     };
     const groups = [
       { id: 'official', label: '官方', items: ['deepseek'] },
       { id: 'relay', label: '聚合平台', items: ['openrouterKey', 'openrouterCredits'] },
       { id: 'balance', label: '余额查询', items: ['stepfun', 'siliconflowCn', 'siliconflowGlobal'] },
+      { id: 'templates', label: '通用模板', items: ['general', 'newapi', 'sub2api'] },
       { id: 'custom', label: '自定义', items: ['custom'] },
     ];
     const labels = { balance: '余额', remaining: '剩余额度', limit: '额度上限', used: '已使用', effectiveRemaining: '实际可用额度', purchased: '累计充值', granted_balance: '赠送余额', topped_up_balance: '充值余额', planWindow: '额度窗口' };
     const fieldLabels = { name: '服务商 / 模型名称', balance: '余额与额度数值', h5: '5 小时窗口', weekly: '周窗口', monthly: '月窗口', other: '其他计划窗口' };
     const fieldOrder = ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'];
     const fieldShort = { h5: '5h', weekly: '周', monthly: '月' };
-    const errors = { invalidEndpoint: '无法解析该接口地址，请检查是否写完整。', endpointNotHttps: '接口地址必须以 https:// 开头。', endpointHasParameters: '接口地址不能携带查询参数（?）、片段（#）或账号密码。', endpointNotPublicName: '接口地址必须使用公网域名，不能用 IP 地址或本机名。', missingEndpoint: '请填写接口地址。', missingPaths: '请至少填写一个响应字段路径。', invalidPath: '字段路径须以 / 开头。', missingCredential: '凭据引用未配置或未找到。', invalidCredentialRef: '请输入有效的凭据引用名。', mappingMismatch: '配置的字段不存在或其值不是有效数字。', privateEndpoint: '接口域名指向非公网地址。', timeout: '查询超时。', invalidResponse: '接口响应格式不符合预期。', invalidProvider: '未知的模型服务商。', upstreamStatus: '上游接口拒绝了查询。', notConfigured: '请先保存查询配置。', redirectBlocked: '接口返回了重定向，请填写最终地址。', busy: '该服务商正在查询，或并行查询已达上限。', disabled: '用量查询已关闭，请在设置中启用。', invalidCredential: '凭据内容包含不可发送的字符。', responseTooLarge: '接口响应过大。', networkError: '网络请求失败。', cancelled: '查询已取消。', disabledByToggle: '用量查询已关闭。', invalidRef: '凭据名需以字母或下划线开头，且只含字母、数字与下划线。', invalidSecret: '密钥不能为空，也不能包含空格或非 ASCII 字符。', credentialReadOnly: '该凭据不可写入，请换一个引用名。', invalidOrganization: '请填写智谱团队的组织 ID。', invalidProject: '请填写智谱团队的项目 ID。', missingScript: '请填写查询脚本。', scriptTooLong: '脚本过长（上限 20000 字符）。', invalidScript: '脚本格式不正确：需要是用圆括号包住、包含 request 与 extractor 的对象。', missingBaseUrl: '请填写脚本使用的接口基址。', scriptFailed: '脚本执行失败。' };
-    const empty = () => ({ kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '', url: '', unit: '', paths: {}, script: '', baseUrl: '' });
+    const errors = { invalidEndpoint: '无法解析该接口地址，请检查是否写完整。', endpointNotHttps: '接口地址必须以 https:// 开头。', endpointHasParameters: '接口地址不能携带查询参数（?）、片段（#）或账号密码。', endpointNotPublicName: '接口地址必须使用公网域名，不能用 IP 地址或本机名。', missingEndpoint: '请填写接口地址。', missingPaths: '请至少填写一个响应字段路径。', invalidPath: '字段路径须以 / 开头。', invalidUserId: 'New API 用户 ID 需为数字。', missingCredential: '凭据引用未配置或未找到。', invalidCredentialRef: '请输入有效的凭据引用名。', mappingMismatch: '配置的字段不存在或其值不是有效数字。', privateEndpoint: '接口域名指向非公网地址。', timeout: '查询超时。', invalidResponse: '接口响应格式不符合预期。', invalidProvider: '未知的模型服务商。', upstreamStatus: '上游接口拒绝了查询。', notConfigured: '请先保存查询配置。', redirectBlocked: '接口返回了重定向，请填写最终地址。', busy: '该服务商正在查询，或并行查询已达上限。', disabled: '用量查询已关闭，请在设置中启用。', invalidCredential: '凭据内容包含不可发送的字符。', responseTooLarge: '接口响应过大。', networkError: '网络请求失败。', cancelled: '查询已取消。', disabledByToggle: '用量查询已关闭。', invalidRef: '凭据名需以字母或下划线开头，且只含字母、数字与下划线。', invalidSecret: '密钥不能为空，也不能包含空格或非 ASCII 字符。', credentialReadOnly: '该凭据不可写入，请换一个引用名。', invalidOrganization: '请填写智谱团队的组织 ID。', invalidProject: '请填写智谱团队的项目 ID。', missingScript: '请填写查询脚本。', scriptTooLong: '脚本过长（上限 20000 字符）。', invalidScript: '脚本格式不正确：需要是用圆括号包住、包含 request 与 extractor 的对象。', missingBaseUrl: '请填写脚本使用的接口基址。', scriptFailed: '脚本执行失败。' };
+    const empty = () => ({ kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '', url: '', userId: '', unit: '', paths: {}, script: '', baseUrl: '' });
     const sampleScript = `({
   request: {
     url: "{{baseUrl}}/api/usage",
@@ -376,11 +378,12 @@ window.__ModuleLoader__.load({
       }
       const mode = draft.kind ?? 'api';
       const plan = plans.find(item => item.id === draft.preset);
+      const templateMode = ['general', 'newapi', 'sub2api'].includes(draft.preset);
       const category = groups.find(item => item.items.includes(draft.preset))?.id ?? 'official';
       const reuseRefs = provider.refs ?? [];
       const usesOwnKey = Boolean(draft.ref);
       const switchMode = kind => setDraft(current => ({
-        ...current, kind, preset: kind === 'plan' ? (plans[0]?.id ?? 'kimi') : 'deepseek', auth: 'bearer', url: '', unit: '', paths: {},
+        ...current, kind, preset: kind === 'plan' ? (plans[0]?.id ?? 'kimi') : 'deepseek', auth: 'bearer', url: '', userId: '', unit: '', paths: {},
       }));
       return h('div', { className: 'dshal-route', 'aria-busy': busy || loading },
         h('form', { onSubmit: event => { event.preventDefault(); void run('save'); } },
@@ -405,6 +408,8 @@ window.__ModuleLoader__.load({
             mode === 'plan' && plan?.needsIds && field('项目 ID（bigmodel-project）', draft.projectId ?? '', set('projectId'), null, { required: true, maxLength: 128, placeholder: '团队项目 ID' }),
             mode === 'api' && draft.preset === 'custom' && field('接口地址', draft.url ?? '', set('url'), null, { required: true, placeholder: 'https://…' }),
             mode === 'api' && draft.preset === 'custom' && field('认证方式', draft.auth, auth => setDraft(current => ({ ...current, auth, ref: auth === 'none' ? '' : current.ref })), { bearer: 'Bearer', 'x-api-key': 'X-API-Key', none: '无需认证' }),
+            mode === 'api' && templateMode && field('接口基址（Base URL）', draft.url ?? '', set('url'), null, { required: true, placeholder: 'https://你的中转站地址' }),
+            mode === 'api' && draft.preset === 'newapi' && field('New API 用户 ID（New-Api-User）', draft.userId ?? '', set('userId'), null, { required: true, maxLength: 20, placeholder: '数字 ID，例如 1' }),
             (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('div', { className: 'dshal-switchrow' },
               h('div', null,
                 h('strong', null, '使用新的密钥'),
@@ -434,6 +439,9 @@ window.__ModuleLoader__.load({
             mode === 'plan' && draft.preset !== 'zenmux' && draft.preset !== 'volcengine' && h('p', { className: 'dshal-hint' }, '使用该供应商的 API Key 与官方地址查询套餐额度。'),
             mode === 'script' && h(ScriptFields, { draft, set, setDraft }),
             mode === 'api' && draft.preset === 'openrouterCredits' && h('p', { className: 'dshal-hint' }, '此接口需要 OpenRouter 管理密钥。'),
+            mode === 'api' && draft.preset === 'general' && h('p', { className: 'dshal-hint' }, '请求基址 + /user/balance，读取响应中的 balance；进度条按 USD 显示。'),
+            mode === 'api' && draft.preset === 'newapi' && h('p', { className: 'dshal-hint' }, '请求基址 + /api/user/self，额度按 1 USD = 500000 quota 换算；用户 ID 取自 New API 后台的账号 ID。'),
+            mode === 'api' && draft.preset === 'sub2api' && h('p', { className: 'dshal-hint' }, '自动去掉基址末尾的 /v1 后请求 /v1/usage；订阅不限量（remaining 为 -1）时不显示剩余额度。'),
             mode === 'api' && draft.preset === 'custom' && field('单位', draft.unit ?? '', set('unit'), null, { maxLength: 24 }),
             mode === 'api' && draft.preset === 'custom' && ['balance', 'remaining', 'limit', 'used'].map(key => field(`${labels[key]}字段`, draft.paths?.[key] ?? '', value => setDraft(current => ({ ...current, paths: { ...current.paths, [key]: value } })), null, { placeholder: `/data/${key}`, maxLength: 180 })),
             h('div', { className: 'dshal-actions' },
