@@ -252,3 +252,20 @@
 - 制品本身可运行：对解包后的副本执行 `node --check` 于四个入口全部通过；用副本里的 `normalizeQuery` + `queryUsage` 真实请求 `https://registry.npmjs.org/react/latest`、映射 `/dist/unpackedSize`，返回 `178663 字节`，与直连 curl 一致。
 - README 更新：中英文版顶部换成 npm 版本 / 下载量 / 许可证徽章，安装章节改为「npm 包名安装优先，GitHub Release 本地包与源码安装作为备选」。
 - 说明：npm 发布提交了 1.0.0 的同一份源码；发布后只改了 README 与验证文档，版本号保持 1.0.0。
+
+## 2026-12-11 第二十一轮：通用模板、New API、Sub2API 与 1.1.0
+
+用户要求（原话）：「预设模板新增通用模板、newapi、sub2api」，并给出 CC Switch 用量查询界面截图（分类、可选 API Key、请求地址、超时 10 秒、自动查询间隔 30 分钟）。
+
+- 接口与字段对齐 CC Switch 源码 `src/components/UsageScriptModal.tsx` 的三段模板：通用模板 `GET {{baseUrl}}/user/balance` 读 `balance`；New API `GET {{baseUrl}}/api/user/self` 带 `New-Api-User`，按 `1 USD = 500000 quota` 换算 `quota` 与 `used_quota`；Sub2API 去掉基址末尾 `/v1` 后请求 `/v1/usage`，读 `remaining`、`quota.limit/used/unit`，`remaining = -1` 视为不限量。
+- 输入校验：三个模板都要求公网 `https://` 基址；New API 的用户 ID 必须是 1–20 位数字（`invalidUserId`）；基址保存时去掉尾部斜杠。模板请求不使用 `?query`，也不允许把基址写成带查询串的地址。
+- 新增 `tests/templates.test.mjs` 7 个用例：基址校验、New API 用户 ID、模板保存时忽略遗留 ref、URL 拼接（含 `/v1` 去重）、通用模板映射、New API 换算、Sub2API 解析与非法单位。
+- 全量测试：`DSH_API_LIMIT_LIVE=0 node --test tests/*.test.mjs` → 62 项，59 通过，0 失败，3 跳过。
+- 真实网络路径：用三个模板分别请求 `https://registry.npmjs.org`（该主机对任意未知路径返回 404），三条都收到真实 HTTP 404 并转成 `upstreamStatus`（上游 404），证明 URL 拼接、请求头与错误映射在真实 TLS 链路上工作；本机没有可用的中转站密钥，因此模板的正向映射只有单元测试覆盖，未做真实余额返回。
+- 客户端：API 分类新增「通用模板」分组；选择三个模板时显示必填「接口基址（Base URL）」，New API 额外显示「New API 用户 ID（New-Api-User）」，并附路径与换算说明；切换查询模式会清空该字段。
+- 版本 `1.1.0`；`npm pack --ignore-scripts` 生成 13 文件的 `dsh-api-limit-1.1.0.tgz`，本地 SHA-256 `25c7a4f7d178d8712ba57d60f2ad9e9dda9aaf896784aa95f2f525b3ab4590c1`，SHA-1 `ffe80298ce857ebc5261f4949cbfd0bcab489b5a`、字节数 39301（与 `npm publish` 输出的 `shasum` 一致）。
+- GitHub：提交 `11cb0da feat: add generic, New API and Sub2API balance templates` 已推送到 `main`。
+- npm 1.1.0 发布被账号 2FA 拦截（`EOTP`，本机非交互终端拿不到一次性验证码），由用户在终端执行 `npm publish --ignore-scripts --access public` 完成。
+- registry 核验：`dist-tags.latest = 1.1.0`，`dist.integrity = sha512-mGB7a0k+zgqsDA//rJNCMM8stQByeJxoB3gt/MY1bn+KP0InrB9il+HsCXkfKozc5DPcwoF8uA7I1bUmk4108Q==`，`dist.unpackedSize = 131239`。
+- tarball 核验：从 registry 下载后 39301 字节、SHA-256 `25c7a4f7d178d8712ba57d60f2ad9e9dda9aaf896784aa95f2f525b3ab4590c1`，与本地打包一致；解包 13 个文件，四个入口 `node --check` 通过，`providers.js` 含 `templatePresets` 实现。
+- 发布瞬间 registry 裸 tarball URL 曾被 Cloudflare 缓存成 404（带 `?cb=` 的同一 URL 立即返回 200）；这是 CDN 边缘缓存延迟，不是包缺失。
