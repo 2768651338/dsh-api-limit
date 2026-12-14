@@ -530,6 +530,29 @@ window.__ModuleLoader__.load({
       return [label || '自定义接口', host].filter(Boolean).join(' · ');
     }
 
+    /**
+     * 解析当前主视图会话 id。0.3.0 起 `conversation.composer.dock` 的 ownerProps 为空
+     * （InputBar 只 renderSlot(..., {})，0.2.x 由 owner 传 sessionId），所以槽组件拿不到
+     * sessionId：优先用 props，其次按官方 uiSession 判定 `retainedBy.mainView > 0`，
+     * 并保留 0.1.x 的 `list.current` 兜底。
+     */
+    function readCurrentSessionId() {
+      if (!pluginContext || typeof pluginContext.get !== 'function') return null;
+      try {
+        const sessions = pluginContext.get('sessions');
+        const snapshot = sessions?.list?.getSnapshot?.();
+        if (!snapshot) return null;
+        if (typeof snapshot.current === 'string' && snapshot.current) return snapshot.current;
+        const rows = snapshot.byId ?? {};
+        for (const [key, row] of Object.entries(rows)) {
+          if ((row?.retainedBy?.mainView ?? 0) > 0) return row?.id || key;
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    }
+
     function readActiveProvider(sessionId) {
       if (!pluginContext || !sessionId) return null;
       try {
@@ -541,7 +564,8 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function Composer({ sessionId }) {
+    function Composer(props) {
+      const [sessionId, setSessionId] = useState(() => props?.sessionId ?? readCurrentSessionId());
       const [state, setState] = useState(null);
       const [status, setStatus] = useState('');
       const [busy, setBusy] = useState(false);
@@ -549,6 +573,21 @@ window.__ModuleLoader__.load({
       const [unknownService, setUnknownService] = useState(false);
       const scheme = useScheme();
       ensureStyles();
+      useEffect(() => {
+        if (props?.sessionId) { setSessionId(props.sessionId); return () => {}; }
+        let unsubscribe = () => {};
+        try {
+          const sessions = typeof pluginContext?.get === 'function' ? pluginContext.get('sessions') : null;
+          const list = sessions?.list;
+          if (list && typeof list.subscribe === 'function') {
+            unsubscribe = list.subscribe(() => setSessionId(readCurrentSessionId()));
+          }
+        } catch {
+          unsubscribe = () => {};
+        }
+        setSessionId(readCurrentSessionId());
+        return () => { unsubscribe(); };
+      }, [props?.sessionId]);
       useEffect(() => {
         let alive = true;
         let unsubscribe = () => {};
@@ -678,7 +717,7 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots'],
-      __testing: { Route, ScriptFields, barText, chipView, visibleValues, bucketOf, fieldOrder, dockEntries, routeSummary },
+      __testing: { Route, ScriptFields, barText, chipView, visibleValues, bucketOf, fieldOrder, dockEntries, routeSummary, readCurrentSessionId },
       apply(ctx) {
         pluginContext = ctx;
         ensureStyles();

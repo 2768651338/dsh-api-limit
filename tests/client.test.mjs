@@ -8,7 +8,7 @@ const hasReact = existsSync(`${profile}/node_modules/react/package.json`);
 const render = hasReact ? test : test.skip;
 const profileRequire = hasReact ? createRequire(`${profile}/package.json`) : undefined;
 
-async function load() {
+async function load(services = {}) {
   let definition;
   globalThis.window = { __ModuleLoader__: { load(value) { definition = value; } } };
   await import(`../client.js?${Date.now()}`);
@@ -19,6 +19,7 @@ async function load() {
   });
   const registered = {};
   mod.apply({
+    get(name) { return services[name]; },
     slots: {
       inject(name, factory) {
         assert.ok(['settings.section', 'conversation.composer.dock'].includes(name), name);
@@ -55,6 +56,25 @@ render('client registers the composer dock quota line that stays hidden until co
 render('client only requests the slots service', async () => {
   const { mod } = await load();
   assert.deepEqual(mod.inject, ['slots']);
+});
+
+render('the dock resolves the session itself when 0.3.0 passes no owner props', async () => {
+  const sessions = {
+    list: {
+      getSnapshot: () => ({
+        byId: {
+          'session-idle': { id: 'session-idle', retainedBy: { mainView: 0 } },
+          'session-live': { id: 'session-live', retainedBy: { mainView: 1 } },
+        },
+      }),
+    },
+  };
+  const live = await load({ sessions });
+  assert.equal(live.mod.__testing.readCurrentSessionId(), 'session-live');
+  const legacy = await load({ sessions: { list: { getSnapshot: () => ({ current: 'legacy-current' }) } } });
+  assert.equal(legacy.mod.__testing.readCurrentSessionId(), 'legacy-current');
+  const bare = await load({});
+  assert.equal(bare.mod.__testing.readCurrentSessionId(), null);
 });
 
 render('the dock line follows the selected display fields and omits the refresh control', async () => {
