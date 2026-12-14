@@ -29,14 +29,14 @@ The same card in the dark theme:
 
 ## Installation
 
-Published on npm, so you can install it by package name:
+The npm package is `dsh-api-limit`; install the current version:
 
 ```bash
-npm view dsh-api-limit version   # 1.0.0
-dsh plugin --profile <profile> add dsh-api-limit@1.0.0
+npm view dsh-api-limit version   # 1.3.0
+dsh plugin --profile <profile> add dsh-api-limit@1.3.0
 ```
 
-You can also type `dsh-api-limit` or `dsh-api-limit@1.0.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.0.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
+You can also type `dsh-api-limit` or `dsh-api-limit@1.3.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.3.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
 
 If the host asks for a restart after upgrading, restart DSH.
 
@@ -151,9 +151,11 @@ Saving triggers a refresh; if nothing changed, run "立即查询" manually or wa
 ## Development
 
 ```bash
-npm test                       # 49 tests, 2 online tests opt-in
+npm test                       # 52 tests: 50 pass, 2 online tests skipped
 DSH_API_LIMIT_LIVE=1 npm test   # also hit real endpoints
 ```
+
+This release was not validated with real provider credentials, so live balance reads and the end-to-end dock line under real credentials remain unverified; the suite covers the offline paths and the in-host rendering logic.
 
 Layout:
 

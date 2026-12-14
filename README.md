@@ -29,14 +29,14 @@
 
 ## 安装
 
-已发布到 npm，可以直接按包名安装：
+npm 包名为 `dsh-api-limit`，安装当前版本：
 
 ```bash
-npm view dsh-api-limit version   # 1.0.0
-dsh plugin --profile <profile> add dsh-api-limit@1.0.0
+npm view dsh-api-limit version   # 1.3.0
+dsh plugin --profile <profile> add dsh-api-limit@1.3.0
 ```
 
-也可以在 DSH 的插件管理器里输入 `dsh-api-limit` 或 `dsh-api-limit@1.0.0` 安装。不使用命令行时，从 [GitHub Release](https://github.com/2768651338/dsh-api-limit/releases/latest) 下载 `dsh-api-limit-1.0.0.tgz`，在插件管理器里选择本地包安装。
+也可以在 DSH 的插件管理器里输入 `dsh-api-limit` 或 `dsh-api-limit@1.3.0` 安装。不使用命令行时，从 [GitHub Release](https://github.com/2768651338/dsh-api-limit/releases/latest) 下载 `dsh-api-limit-1.3.0.tgz`，在插件管理器里选择本地包安装。
 
 升级后如果宿主提示需要重启，重启 DSH 即可。
 
@@ -151,9 +151,11 @@ Kimi For Coding、智谱 GLM、智谱 GLM 团队版、MiniMax、ZenMux、OpenCod
 ## 开发
 
 ```bash
-npm test                       # 49 项测试，2 项需要显式开启的在线测试
+npm test                       # 52 项测试：50 通过，2 项在线测试默认跳过
 DSH_API_LIMIT_LIVE=1 npm test   # 额外请求真实接口
 ```
+
+本轮发版验证未使用真实服务商凭据，因此真实额度读取、以及真实凭据下输入框下方额度行（dock）的端到端展示均未验证；上述用例覆盖的是离线路径与宿主内渲染逻辑。
 
 目录：
 

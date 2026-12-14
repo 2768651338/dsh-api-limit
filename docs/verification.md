@@ -1,5 +1,7 @@
 # 模型 API 额度验证记录
 
+> 本文件按时间顺序保留历史轮次记录。DSH 0.3.0-rc.1 / v1.3.0 的本轮验证见 [verification-dsh-0.3.0-rc.1.md](verification-dsh-0.3.0-rc.1.md)。
+
 - 环境为 Windows、Node.js 24.16.0、DSH Desktop 0.2.2-rc.5 的 desktop profile。
 - 三个 JavaScript 入口通过 `node --check`。通过查询模块直接请求 `https://registry.npmjs.org/react/latest`，从 `/dist/unpackedSize` 实际读取到 `178663`。未提供 DeepSeek 凭据时，查询返回 `missingCredential`。本机将 GitHub API 域名解析到非公网地址时，查询返回 `privateEndpoint`。
 - 插件管理器报告本地包首次安装成功，无警告。修订客户端依赖声明后，插件管理器报告 `restart-required`，原因是 `package-moved`。当前 Web 入口对匿名请求返回 HTTP 401。
