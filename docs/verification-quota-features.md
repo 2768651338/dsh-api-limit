@@ -48,3 +48,11 @@ This record covers the five user-authorized features: querying an unsaved draft,
 - Updated `docs/usage.md` with the new navigation and state-preservation behavior. `node --check client.js` passed; `npm test` passed 68 of 70 tests, with 2 live-network tests skipped and 0 failures. `git diff --check` passed (Git reported only existing LF-to-CRLF conversion notices).
 - Independent read-only UI review (`quota-tabs-review`) found no blocking, P1, or P2 issue. It confirmed source-level hidden-panel behavior, keyboard semantics, state preservation, and token-based styling.
 - The local plugin remains enabled and active. `set_plugin` returned `application: applied`; no `dev:web` watcher was found. Browser status reported no connected browser or session, so real-page rendering, theme contrast, and narrow-screen behavior remain unverified; the latest client bundle being displayed is not claimed.
+
+## Release verification (2026-12-18)
+
+- The release source was pushed to `main` at commit `703fbee2ad9bb52a3f8ce2616d2ce27077066a9a`. Annotated tag `v1.4.0` resolves to that same commit.
+- GitHub Release `v1.4.0` is public, non-draft, non-prerelease, and listed as Latest. The uploaded `dsh-api-limit-1.4.0.tgz` is 55,363 bytes with SHA-256 `6fdd70824001380cb99dbea016eafe65a2852e3df4bbbb5d305321ee27aab5f3`. A fresh download matched the local file and the attached `SHA256SUMS` manifest.
+- The tarball contains the 13 files selected by `package.json`; `index.js`, `providers.js`, `plans.js`, and `client.js` pass `node --check`, and every packaged file matches the corresponding blob in the release commit.
+- npm publication is blocked by the account's registry authentication: `npm whoami --registry=https://registry.npmjs.org/` returned HTTP 401. The public registry still reports `dsh-api-limit@1.3.0`; no 1.4.0 npm publication is claimed. The package owner must run `npm login --registry=https://registry.npmjs.org/` and then `npm publish --ignore-scripts --access public` from the project directory.
+- This release pass created and later removed only its temporary clean-export, unpack, and downloaded-asset directories; the pre-existing untracked project documents remain untouched.
