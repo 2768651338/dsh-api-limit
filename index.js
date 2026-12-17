@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, QueryError } from './providers.js';
 import { normalizePlan, queryPlan, PLAN_LIST } from './plans.js';
 
@@ -5,6 +6,54 @@ export const name = 'api-limit';
 export const inject = ['connection', 'llm', 'credentials', 'configEditor'];
 
 const CACHE_LIMIT = 200;
+const CACHE_DOMAIN = {
+  name: 'dsh_api_limit_cache',
+  version: 1,
+  tables: {
+    results: {
+      valueSchema: {
+        parse(value) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('usage cache record must be an object');
+          const result = value.result;
+          if (!result || typeof result !== 'object' || Array.isArray(result) || !Array.isArray(result.metrics)) {
+            throw new TypeError('usage cache result must contain metrics');
+          }
+          for (const metric of result.metrics) {
+            if (!metric || typeof metric !== 'object' || Array.isArray(metric)) throw new TypeError('usage cache metric must be an object');
+          }
+          return value;
+        },
+      },
+    },
+  },
+};
+const HISTORY_LIMIT = 500;
+const HISTORY_DOMAIN = {
+  name: 'dsh_api_limit_history',
+  version: 1,
+  tables: {
+    snapshots: {
+      valueSchema: {
+        parse(value) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)
+            || typeof value.provider !== 'string' || value.provider.length === 0
+            || !value.sample || typeof value.sample !== 'object' || Array.isArray(value.sample)
+            || typeof value.sample.checkedAt !== 'string' || !Number.isFinite(Date.parse(value.sample.checkedAt))
+            || !Array.isArray(value.sample.metrics)) {
+            throw new TypeError('usage history record is invalid');
+          }
+          for (const metric of value.sample.metrics) {
+            if (!metric || typeof metric !== 'object' || Array.isArray(metric)
+              || typeof metric.key !== 'string' || !Number.isFinite(metric.value)) {
+              throw new TypeError('usage history metric is invalid');
+            }
+          }
+          return value;
+        },
+      },
+    },
+  },
+};
 const REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 function providerId(value) {
@@ -51,9 +100,49 @@ function readSettings(config) {
     enabled: config.enabled !== false,
     timeoutSeconds: clamp(config.timeoutSeconds, 3, 60, 10),
     intervalMinutes: clamp(config.intervalMinutes, 0, 1440, 30),
+    historyRetentionDays: clamp(config.historyRetentionDays, 1, 365, 30),
     showUnconfigured: config.showUnconfigured !== false,
     display: normalizeDisplay(config.display),
   };
+}
+
+function normalizeAlert(value) {
+  const numberOrNull = (raw, min, max) => {
+    if (raw == null || raw === '') return null;
+    const number = Number(raw);
+    return Number.isFinite(number) && number >= min && number <= max ? Number(number.toFixed(6)) : null;
+  };
+  const unit = typeof value?.balanceUnit === 'string' ? value.balanceUnit.trim() : '';
+  return {
+    balanceThreshold: numberOrNull(value?.balanceThreshold, 0, 1_000_000_000_000),
+    balanceUnit: unit.length <= 24 && /^[\p{L}\p{N} $€¥£%._/-]*$/u.test(unit) ? unit : '',
+    planPercent: numberOrNull(value?.planPercent, 0, 100),
+  };
+}
+
+function normalizeAlerts(value) {
+  const alerts = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return alerts;
+  for (const [provider, raw] of Object.entries(value)) {
+    if (provider.length === 0 || provider.length > 120) continue;
+    const alert = normalizeAlert(raw);
+    if (alert.balanceThreshold !== null || alert.planPercent !== null) alerts[provider] = alert;
+  }
+  return alerts;
+}
+
+function validateAlert(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new QueryError('invalidAlert');
+  const alert = normalizeAlert(value);
+  if (value.balanceThreshold != null && value.balanceThreshold !== '' && alert.balanceThreshold === null) {
+    throw new QueryError('invalidAlert');
+  }
+  if (value.planPercent != null && value.planPercent !== '' && alert.planPercent === null) {
+    throw new QueryError('invalidAlert');
+  }
+  const unit = typeof value.balanceUnit === 'string' ? value.balanceUnit.trim() : '';
+  if (unit.length > 24 || !/^[\p{L}\p{N} $€¥£%._/-]*$/u.test(unit)) throw new QueryError('invalidAlert');
+  return alert;
 }
 
 async function readInput(request) {
@@ -89,9 +178,23 @@ export function apply(ctx, config = {}) {
   const logger = ctx.logger(name);
   const pending = new Set();
   const cache = new Map();
+  const cacheSources = new Map();
+  const history = new Map();
+  const failures = new Map();
   const routes = new Map(Object.entries(config.providers ?? {}));
   let settings = readSettings(config);
+  let alertRules = normalizeAlerts(config.alerts);
   const response = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+  let storage;
+  try {
+    storage = typeof ctx.get === 'function' ? ctx.get('storageDomain') : undefined;
+  } catch {
+    storage = undefined;
+  }
+  let persistentDomain;
+  let historyDomain;
+  let disposed = false;
+  let ready = Promise.resolve();
 
   async function edit(mutate) {
     return ctx.configEditor.edit(entry, (current, inherited) => {
@@ -99,15 +202,281 @@ export function apply(ctx, config = {}) {
       routes.clear();
       for (const [key, value] of Object.entries(next.providers ?? {})) routes.set(key, value);
       settings = readSettings(next);
+      alertRules = normalizeAlerts(next.alerts);
       return next;
     });
   }
 
-  function remember(id, result) {
+  function retain(id, result) {
     cache.delete(id);
     cache.set(id, result);
     while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
   }
+
+  function metricValue(metric) {
+    if (typeof metric?.value === 'number') return Number.isFinite(metric.value) ? metric.value : null;
+    if (typeof metric?.value !== 'string' || metric.value.length > 48
+      || !/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(metric.value)) return null;
+    const value = Number(metric.value);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function metricLabel(metric) {
+    const key = typeof metric?.key === 'string' ? metric.key.slice(0, 60) : '';
+    const label = typeof metric?.label === 'string' && metric.label.length > 0 ? metric.label : key;
+    return label.slice(0, 100);
+  }
+
+  function metricResetAt(result, metric) {
+    let value = typeof metric?.resetAt === 'string' && metric.resetAt.length > 0 ? metric.resetAt : '';
+    if (!value && result?.preset === 'openrouterKey' && metric?.key === 'effectiveRemaining') {
+      value = typeof result.resetAt === 'string' ? result.resetAt : '';
+    }
+    if (!value || value.length > 40) return '';
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '';
+  }
+
+  function historyKey(provider, sample) {
+    return `${encodeURIComponent(provider)}:${Date.parse(sample.checkedAt)}`;
+  }
+
+  function compactHistorySample(result, sourceId = '') {
+    const checkedAt = typeof result?.checkedAt === 'string' && Number.isFinite(Date.parse(result.checkedAt))
+      ? result.checkedAt
+      : new Date().toISOString();
+    const metrics = (Array.isArray(result?.metrics) ? result.metrics : []).flatMap(metric => {
+      const value = metricValue(metric);
+      if (!metric || typeof metric.key !== 'string' || value === null) return [];
+      return [{
+        key: metric.key.slice(0, 60),
+        label: metricLabel(metric),
+        value,
+        unit: typeof metric.unit === 'string' ? metric.unit.slice(0, 24) : '',
+        scope: typeof metric.scope === 'string' ? metric.scope.slice(0, 100) : '',
+        resetAt: metricResetAt(result, metric),
+      }];
+    });
+    return {
+      checkedAt,
+      sourceId: typeof sourceId === 'string' ? sourceId.slice(0, 64) : '',
+      metrics,
+    };
+  }
+
+  async function pruneHistory() {
+    const cutoff = Date.now() - settings.historyRetentionDays * 86_400_000;
+    for (const [provider, samples] of history) {
+      const ordered = samples.slice().sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
+      const kept = ordered.filter(sample => Date.parse(sample.checkedAt) >= cutoff).slice(-HISTORY_LIMIT);
+      const keepKeys = new Set(kept.map(sample => historyKey(provider, sample)));
+      for (const sample of ordered) {
+        if (keepKeys.has(historyKey(provider, sample))) continue;
+        if (historyDomain) {
+          try { await historyDomain.table('snapshots').delete(historyKey(provider, sample)); } catch {}
+        }
+      }
+      if (kept.length) history.set(provider, kept);
+      else history.delete(provider);
+    }
+  }
+
+  async function appendHistory(provider, result, sourceId = '') {
+    const sample = compactHistorySample(result, sourceId);
+    if (!sample.metrics.length) return;
+    const samples = history.get(provider) ?? [];
+    const previous = samples[samples.length - 1];
+    const sameValues = previous && previous.sourceId === sample.sourceId
+      && JSON.stringify(previous.metrics) === JSON.stringify(sample.metrics);
+    const age = previous ? Date.parse(sample.checkedAt) - Date.parse(previous.checkedAt) : Infinity;
+    if (sameValues && age >= 0 && age < 300_000) return;
+    samples.push(sample);
+    samples.sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
+    history.set(provider, samples);
+    await pruneHistory();
+    if (!historyDomain || !(history.get(provider) ?? []).some(item => historyKey(provider, item) === historyKey(provider, sample))) return;
+    try {
+      await historyDomain.table('snapshots').put(historyKey(provider, sample), { provider, sample });
+    } catch (error) {
+      logger.warn('Could not persist usage history for %s (%s)', provider, error?.code ?? 'hostError');
+    }
+  }
+
+  function metricIdentity(metric) {
+    return [
+      typeof metric?.key === 'string' ? metric.key.slice(0, 60) : '',
+      metricLabel(metric),
+      typeof metric?.unit === 'string' ? metric.unit.slice(0, 24) : '',
+      typeof metric?.scope === 'string' ? metric.scope.slice(0, 100) : '',
+    ].join('\u0000');
+  }
+
+  function historySummary(provider, result) {
+    if (!result || !Array.isArray(result.metrics)) return [];
+    const samples = history.get(provider) ?? [];
+    const sourceId = cacheSources.get(provider) ?? '';
+    const checkedAt = Date.parse(result.checkedAt);
+    if (!Number.isFinite(checkedAt)) return [];
+    return result.metrics.flatMap(metric => {
+      const value = metricValue(metric);
+      if (value === null) return [];
+      const identity = metricIdentity(metric);
+      const resetAt = metricResetAt(result, metric);
+      const points = [];
+      for (const sample of samples) {
+        const at = Date.parse(sample.checkedAt);
+        if (!Number.isFinite(at) || at > checkedAt) continue;
+        const found = sample.metrics.find(item => metricIdentity(item) === identity);
+        if (!found) continue;
+        if (!sourceId || sample.sourceId !== sourceId) continue;
+        if (resetAt) {
+          if (found.resetAt !== resetAt || at >= Date.parse(resetAt)) continue;
+        } else if (found.resetAt) continue;
+        const previous = points[points.length - 1];
+        if (previous?.at === sample.checkedAt) previous.value = found.value;
+        else points.push({ at: sample.checkedAt, value: found.value });
+      }
+      const visiblePoints = points.slice(-60);
+      let ratePerDay = null;
+      let daysToEmpty = null;
+      let estimatedAt = null;
+      const predictable = ['balance', 'remaining', 'effectiveRemaining', 'planWindow'].includes(metric.key);
+      const resetAtTimestamp = Date.parse(resetAt);
+      const resetWindowKnown = !['effectiveRemaining', 'planWindow'].includes(metric.key)
+        || (resetAt && Number.isFinite(resetAtTimestamp) && resetAtTimestamp > checkedAt);
+      if (predictable && resetWindowKnown && points.length >= 3 && value >= 0) {
+        const first = points[0];
+        const last = points[points.length - 1];
+        const span = Date.parse(last.at) - Date.parse(first.at);
+        const monotonic = points.every((point, index) => index === 0 || point.value <= points[index - 1].value);
+        const consumed = first.value - last.value;
+        if (span >= 3_600_000 && monotonic && consumed > 0 && last.value === value) {
+          const exactRatePerDay = consumed / span * 86_400_000;
+          const remainingDays = value === 0 ? 0 : value / exactRatePerDay;
+          const depletionTime = Date.parse(last.at) + remainingDays * 86_400_000;
+          if (Number.isFinite(exactRatePerDay) && exactRatePerDay > 0
+            && Number.isFinite(remainingDays) && Number.isFinite(new Date(depletionTime).getTime())) {
+            ratePerDay = Number(exactRatePerDay.toFixed(6)) || exactRatePerDay;
+            daysToEmpty = Number(remainingDays.toFixed(2));
+            estimatedAt = new Date(depletionTime).toISOString();
+          }
+        }
+      }
+      return [{
+        key: metric.key,
+        label: metricLabel(metric),
+        unit: metric.unit ?? '',
+        scope: metric.scope ?? '',
+        points: visiblePoints,
+        ratePerDay,
+        daysToEmpty,
+        estimatedAt,
+        sampleCount: points.length,
+      }];
+    });
+  }
+
+  function triggeredAlerts(provider, result) {
+    const rule = alertRules[provider];
+    if (!rule || !result || !Array.isArray(result.metrics)) return [];
+    const alerts = [];
+    for (const metric of result.metrics) {
+      const value = metricValue(metric);
+      if (value === null) continue;
+      if (rule.balanceThreshold !== null && ['balance', 'remaining', 'effectiveRemaining'].includes(metric.key)
+        && (metric.unit ?? '') === rule.balanceUnit && value <= rule.balanceThreshold) {
+        alerts.push({ key: metric.key, label: metricLabel(metric), value, unit: metric.unit ?? '', threshold: rule.balanceThreshold, kind: 'balance' });
+      }
+      if (rule.balanceThreshold !== null && metric.key === 'planWindow' && metric.unit !== '%'
+        && (metric.unit ?? '') === rule.balanceUnit && value <= rule.balanceThreshold) {
+        alerts.push({ key: metric.key, label: metricLabel(metric), value, unit: metric.unit ?? '', threshold: rule.balanceThreshold, kind: 'balance' });
+      }
+      if (rule.planPercent !== null && metric.key === 'planWindow' && metric.unit === '%' && value <= rule.planPercent) {
+        alerts.push({ key: metric.key, label: metricLabel(metric), value, unit: '%', threshold: rule.planPercent, kind: 'plan' });
+      }
+    }
+    return alerts;
+  }
+
+  async function remember(id, result, sourceId) {
+    retain(id, result);
+    cacheSources.set(id, sourceId);
+    if (persistentDomain) {
+      try {
+        await persistentDomain.table('results').put(id, { result, sourceId });
+      } catch (error) {
+        logger.warn('Could not persist usage cache for %s (%s)', id, error?.code ?? 'hostError');
+      }
+    }
+    await appendHistory(id, result, sourceId);
+  }
+
+  async function restoreCache() {
+    if (!storage || typeof storage.open !== 'function') return;
+    for (let attempt = 0; attempt < 40 && !disposed; attempt += 1) {
+      try {
+        const domain = await storage.open(CACHE_DOMAIN);
+        if (disposed) {
+          await domain.close().catch(() => {});
+          return;
+        }
+        for (const [provider, record] of domain.table('results').entries()) {
+          retain(provider, record.result);
+          if (typeof record.sourceId === 'string' && record.sourceId) cacheSources.set(provider, record.sourceId);
+        }
+        persistentDomain = domain;
+        return;
+      } catch (error) {
+        if (error?.code === 'already-open' && attempt < 39) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+          continue;
+        }
+        logger.warn('Could not open the persistent usage cache; using memory only (%s)', error?.code ?? 'hostError');
+        return;
+      }
+    }
+  }
+
+  async function restoreHistory() {
+    if (!storage || typeof storage.open !== 'function') return;
+    for (let attempt = 0; attempt < 40 && !disposed; attempt += 1) {
+      try {
+        const domain = await storage.open(HISTORY_DOMAIN);
+        if (disposed) {
+          await domain.close().catch(() => {});
+          return;
+        }
+        for (const [, record] of domain.table('snapshots').entries()) {
+          const sample = compactHistorySample(record.sample, record.sample.sourceId ?? '');
+          if (!history.has(record.provider)) history.set(record.provider, []);
+          history.get(record.provider).push(sample);
+        }
+        for (const samples of history.values()) samples.sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
+        historyDomain = domain;
+        await pruneHistory();
+        return;
+      } catch (error) {
+        if (error?.code === 'already-open' && attempt < 39) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+          continue;
+        }
+        logger.warn('Could not open usage history; using memory only (%s)', error?.code ?? 'hostError');
+        return;
+      }
+    }
+  }
+
+  ready = Promise.all([restoreCache(), restoreHistory()]).then(async () => {
+    for (const [provider, result] of cache) {
+      const sourceId = cacheSources.get(provider);
+      if (sourceId && (!history.has(provider) || history.get(provider).length === 0)) {
+        await appendHistory(provider, result, sourceId);
+      }
+    }
+    await pruneHistory();
+  }).catch(error => {
+    logger.warn('Could not restore persistent usage data; using available memory (%s)', error?.code ?? 'hostError');
+  });
 
   const sharedBaseUrls = new Map();
   const sharedDescriptors = { at: 0, list: [] };
@@ -147,26 +516,39 @@ export function apply(ctx, config = {}) {
     return normalizeQuery(saved);
   }
 
-  async function run(provider, saved, signal) {
-    let query = normalizeSaved(saved);
-    if (query.kind === 'api' && query.preset !== 'custom' && !query.url) {
-      const shared = providerBaseUrl(provider);
-      if (shared) query = { ...query, url: shared };
+  function querySourceId(query) {
+    return createHash('sha256').update(JSON.stringify(query)).digest('hex');
+  }
+
+  async function run(provider, saved, signal, { persist = true } = {}) {
+    try {
+      let query = normalizeSaved(saved);
+      if (query.kind === 'api' && query.preset !== 'custom' && !query.url) {
+        const shared = providerBaseUrl(provider);
+        if (shared) query = { ...query, url: shared };
+      }
+      const needsCredential = query.kind === 'plan' || query.kind === 'script' || query.auth !== 'none';
+      const credential = needsCredential ? await resolveCredential(provider, query) : undefined;
+      const timeout = settings.timeoutSeconds * 1000;
+      const result = query.kind === 'plan'
+        ? await queryPlan(query, credential, signal, timeout)
+        : query.kind === 'script'
+          ? await queryScript(query, credential, signal, timeout)
+          : await queryUsage(query, credential, signal, timeout);
+      const stamped = { ...result, preset: query.preset, kind: query.kind ?? 'api', provider };
+      if (persist) {
+        failures.delete(provider);
+        await remember(provider, stamped, querySourceId(query));
+      }
+      return stamped;
+    } catch (error) {
+      if (persist) failures.set(provider, { at: new Date().toISOString(), code: error instanceof QueryError ? error.code : 'hostError' });
+      throw error;
     }
-    const needsCredential = query.kind === 'plan' || query.kind === 'script' || query.auth !== 'none';
-    const credential = needsCredential ? await resolveCredential(provider, query) : undefined;
-    const timeout = settings.timeoutSeconds * 1000;
-    const result = query.kind === 'plan'
-      ? await queryPlan(query, credential, signal, timeout)
-      : query.kind === 'script'
-        ? await queryScript(query, credential, signal, timeout)
-        : await queryUsage(query, credential, signal, timeout);
-    const stamped = { ...result, preset: query.preset, kind: query.kind ?? 'api', provider };
-    remember(provider, stamped);
-    return stamped;
   }
 
   async function refreshAll() {
+    await ready;
     if (!settings.enabled || settings.intervalMinutes === 0 || pending.size > 0) return;
     for (const [provider, saved] of routes) {
       if (!saved) continue;
@@ -195,6 +577,10 @@ export function apply(ctx, config = {}) {
         kind: result?.kind ?? saved.kind ?? 'api',
         preset: result?.preset ?? saved.preset ?? '',
         result,
+        history: historySummary(provider, result),
+        alert: alertRules[provider] ?? { balanceThreshold: null, balanceUnit: '', planPercent: null },
+        triggeredAlerts: triggeredAlerts(provider, result),
+        failure: failures.get(provider) ?? null,
       });
     }
     return {
@@ -206,6 +592,7 @@ export function apply(ctx, config = {}) {
   }
 
   async function dispatch(input, signal) {
+    await ready;
     if (input.action === 'providers') {
       return {
         providers: ctx.llm.listProviders().map(({ id, name: title }) => {
@@ -227,11 +614,27 @@ export function apply(ctx, config = {}) {
       const enabled = input.enabled !== false;
       const timeoutSeconds = clamp(input.timeoutSeconds, 3, 60, 10);
       const intervalMinutes = clamp(input.intervalMinutes, 0, 1440, 30);
+      const historyRetentionDays = clamp(input.historyRetentionDays, 1, 365, settings.historyRetentionDays);
       const display = input.display === undefined ? settings.display : normalizeDisplay(input.display);
       const showUnconfigured = input.showUnconfigured === undefined ? settings.showUnconfigured : input.showUnconfigured !== false;
-      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, showUnconfigured, display }));
+      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display }));
+      await pruneHistory();
       schedule();
       return { settings };
+    }
+    if (input.action === 'saveAlert') {
+      const provider = providerId(input.provider);
+      if (!ctx.llm.listProviders().some(item => item.id === provider)) throw new QueryError('invalidProvider');
+      const alert = validateAlert(input.alert);
+      const nextAlerts = { ...alertRules };
+      if (alert.balanceThreshold === null && alert.planPercent === null) delete nextAlerts[provider];
+      else nextAlerts[provider] = alert;
+      await edit(current => ({ ...current, alerts: nextAlerts }));
+      const result = cache.get(provider) ?? null;
+      return {
+        alert: alertRules[provider] ?? { balanceThreshold: null, balanceUnit: '', planPercent: null },
+        triggeredAlerts: triggeredAlerts(provider, result),
+      };
     }
     if (input.action === 'overview') return overview();
     if (input.action === 'refreshAll') {
@@ -269,7 +672,18 @@ export function apply(ctx, config = {}) {
     }
     const provider = providerId(input.provider);
     if (!ctx.llm.listProviders().some(item => item.id === provider)) throw new QueryError('invalidProvider');
-    if (input.action === 'read') return { query: routes.get(provider) ?? null, cached: cache.get(provider) ?? null, settings };
+    if (input.action === 'read') {
+      const cached = cache.get(provider) ?? null;
+      return {
+        query: routes.get(provider) ?? null,
+        cached,
+        settings,
+        alert: alertRules[provider] ?? { balanceThreshold: null, balanceUnit: '', planPercent: null },
+        history: historySummary(provider, cached),
+        triggeredAlerts: triggeredAlerts(provider, cached),
+        failure: failures.get(provider) ?? null,
+      };
+    }
     if (input.action === 'save' || input.action === 'remove') {
       const query = input.action === 'save'
         ? (input.query?.kind === 'plan'
@@ -286,20 +700,25 @@ export function apply(ctx, config = {}) {
         const { routes: legacy, ...rest } = current;
         return { ...rest, providers: nextProviders };
       });
-      cache.delete(provider);
       logger.info('Settings updated for %s (%s)', provider, input.action);
       return { query };
     }
-    if (input.action !== 'query') throw new QueryError('invalidRequest');
-    const saved = routes.get(provider);
-    if (!saved) throw new QueryError('notConfigured');
+    if (input.action !== 'query' && input.action !== 'trial') throw new QueryError('invalidRequest');
     if (!settings.enabled) throw new QueryError('disabled');
     if (pending.has(provider) || pending.size >= 8) throw new QueryError('busy', 429);
+    const trial = input.action === 'trial';
+    const saved = trial ? input.query : routes.get(provider);
+    if (!saved) throw new QueryError('notConfigured');
     pending.add(provider);
     try {
-      const result = await run(provider, saved, signal);
-      logger.info('Usage query succeeded for %s (%s)', provider, result.preset);
-      return { result };
+      const result = await run(provider, saved, signal, { persist: !trial });
+      if (!trial) logger.info('Usage query succeeded for %s (%s)', provider, result.preset);
+      return {
+        result,
+        trial,
+        history: trial ? [] : historySummary(provider, result),
+        triggeredAlerts: trial ? [] : triggeredAlerts(provider, result),
+      };
     } finally {
       pending.delete(provider);
     }
@@ -329,8 +748,18 @@ export function apply(ctx, config = {}) {
 
   void Promise.resolve().then(() => { schedule(); });
 
-  ctx.on('dispose', () => {
+  async function cleanup() {
+    disposed = true;
     clearInterval(timer);
     dispose();
-  });
+    await ready.catch(() => {});
+    const domain = persistentDomain;
+    persistentDomain = undefined;
+    if (domain) await domain.close().catch(() => {});
+    const historyStore = historyDomain;
+    historyDomain = undefined;
+    if (historyStore) await historyStore.close().catch(() => {});
+  }
+  if (typeof ctx.effect === 'function') ctx.effect(() => cleanup);
+  else ctx.on('dispose', cleanup);
 }

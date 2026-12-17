@@ -185,7 +185,7 @@ export const PLAN_PRESETS = {
       const allowance = number(included.allowance_usd);
       const until = iso(included.period?.until);
       if (balance !== undefined) metrics.push(amount('余额', balance, 'USD'));
-      if (allowance !== undefined) metrics.push(amount('额度上限', allowance, 'USD', until));
+      if (allowance !== undefined) metrics.push({ ...amount('额度上限', allowance, 'USD', until), key: 'planLimit' });
       for (const key of ['five_hour', 'weekly']) {
         const window = included?.[key] ?? data?.[key];
         const remaining = number(window?.remaining_percent);

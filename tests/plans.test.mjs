@@ -83,6 +83,7 @@ test('opencode go parses usage windows', async () => {
 test('ollama cloud exposes balance and allowance', async () => {
   const result = await parsePlan('ollamaCloud', ollama, () => assert.fail('no extra request'));
   assert.deepEqual(result.metrics.map(item => [item.label, item.value, item.unit]), [['余额', 12.25, 'USD'], ['额度上限', 20, 'USD']]);
+  assert.deepEqual(result.metrics.map(item => item.key), ['planWindow', 'planLimit']);
 });
 
 test('mimo subtracts used credits', async () => {

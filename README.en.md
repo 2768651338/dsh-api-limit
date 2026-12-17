@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-api-limit)](https://www.npmjs.com/package/dsh-api-limit) ![downloads](https://img.shields.io/npm/dm/dsh-api-limit) ![license](https://img.shields.io/npm/l/dsh-api-limit)
 
-Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line under the composer card. One query per provider, shared by all of its models, reusing the API key you already saved.
+Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line near the composer. One query per provider, shared by all of its models, reusing the API key you already saved.
 
 It ships 9 API balance presets (including a generic template, New API and Sub2API), 10 Token Plan quota presets, and a sandboxed custom-script mode for any other JSON endpoint.
 
@@ -16,9 +16,12 @@ It ships 9 API balance presets (including a generic template, New API and Sub2AP
 - **Reuse existing credentials by default**: the plugin reads the provider's saved API key from DSH's credential store; an independent plugin credential is written only when you tick "use a new key".
 - **Three query modes**: API balance endpoint, Token Plan quota endpoint, custom script.
 - **Built-in presets**: DeepSeek, OpenRouter, StepFun, SiliconFlow (China / Global), generic template, New API, Sub2API, Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine.
-- **Dock line**: registered under the composer card, one line tall, never covering the target-mode hint, the editor or the slash menu; one entry per provider, hover for the full breakdown.
+- **Dock line**: registered near the composer (under the card in DSH, above it in DS Bot's Bot mode), one line tall, never covering the target-mode hint, the editor or the slash menu; one entry per provider, hover for the full breakdown.
 - **Optional display fields**: provider name, balance/quota values, 5-hour window, weekly window, monthly window and other plan windows, each toggled independently.
 - **Auto refresh**: every 30 minutes by default, set to 0 to disable; request timeout defaults to 10 seconds.
+- **Try drafts before saving**: run a real query against the draft, then decide whether to save; the preview does not update the saved cache or history.
+- **Quota history and depletion estimates**: see trends by provider and metric; a linear estimate appears only when the source matches and enough consecutive declining samples exist.
+- **Threshold alerts and a multi-provider overview**: set balance or plan-percentage thresholds and see alerts in Settings and the active provider's dock row. Values with different units stay separate.
 - **Light and dark themes**: follows DSH theme variables, with weight compensation on dark backgrounds, tabular numbers and respect for the reduced-motion preference.
 
 ![Quota rows in the provider settings](assets/route-light.png)
@@ -32,11 +35,11 @@ The same card in the dark theme:
 The npm package is `dsh-api-limit`; install the current version:
 
 ```bash
-npm view dsh-api-limit version   # 1.3.0
-dsh plugin --profile <profile> add dsh-api-limit@1.3.0
+npm view dsh-api-limit version   # 1.4.0
+dsh plugin --profile <profile> add dsh-api-limit@1.4.0
 ```
 
-You can also type `dsh-api-limit` or `dsh-api-limit@1.3.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.3.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
+You can also type `dsh-api-limit` or `dsh-api-limit@1.4.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.4.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
 
 If the host asks for a restart after upgrading, restart DSH.
 
@@ -47,16 +50,16 @@ git clone https://github.com/2768651338/dsh-api-limit
 dsh plugin --profile <profile> add ./dsh-api-limit
 ```
 
-Requires DeepSeek Harness on desktop or web. The plugin registers the `settings.section`, `models.provider-card` and `conversation.composer.dock` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
+Requires DeepSeek Harness on desktop or web; DS Bot's Bot mode needs a host that provides `conversation.input.dock` (available since 0.3.0-rc.2). The plugin registers the `settings.section`, `conversation.composer.dock` and `conversation.input.dock` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
 
 ## Quick start
 
 1. Open **Settings → 模型 API 额度** and make sure "启用用量查询" is on.
 2. Pick a provider under "模型服务商", choose a query mode and preset, and fill in the Base URL (presets fill it for you).
 3. If needed, confirm under **Settings → 模型服务商** that the provider has an API key saved; the plugin reuses it by default.
-4. Save, go back to the conversation, and the dock line appears under the composer card.
+4. Optionally choose **Try draft** to inspect the response first. It sends a real request and may count against the provider's usage, but does not save the configuration, cache or history. Save when ready; the dock line then appears near the composer: above the composer card in DS Bot's Bot mode, and under the composer card in DSH Web/Desktop and DS Bot's Agent mode.
 
-![Dock line under the composer](assets/dock-light.png)
+![Dock line under the composer in DSH](assets/dock-light.png)
 
 ## Supported providers
 
@@ -93,10 +96,25 @@ Any JSON endpoint can be parsed with a script, whose returned fields map to bala
 | Enable usage query | on | When off, no requests are made and nothing is shown under the composer. |
 | Timeout (seconds) | 10 | Per-request timeout, 3–60 seconds. |
 | Auto query interval (minutes) | 30 | 0 means no automatic query; only manual queries. |
+| History retention (days) | 30 | Keep snapshots for 1–365 days; at most 500 snapshots per provider. |
 | Visible fields | all | Which values the dock line shows. |
 | Hint when not configured | on | Shows "未开启余额查询" for providers without a query. |
 
 Field toggles only affect the dock line; the hover breakdown stays complete. With every field off and an existing result, the line shows "暂无显示字段".
+
+### History, alerts and overview
+
+The **Multi-provider usage overview** lists each configured provider's latest successful result, query time, most recent query error, threshold alerts and metric trends. Values remain in their original units and are never added across currencies or quota windows. The overview refreshes once a minute and after queries or configuration changes.
+
+History snapshots are stored in the local DSH plugin data and contain only timestamps, metric values, labels, units, scope, reset times and a one-way query-source digest; credential values are not stored. Retention is configurable in global settings, with a limit of 500 snapshots per provider. Changing the query source or metric identity prevents old samples from feeding a new estimate.
+
+Each provider can have a balance/remaining threshold with an exact unit match, and a remaining-plan-percentage threshold. Alerts appear in the overview and the active provider's dock row; the plugin does not send operating-system notifications.
+
+**Try draft** sends a real request, so the provider may count the request or usage. The response is only a preview: it does not save the draft, quota cache, history snapshot, alert state or failure state.
+
+Depletion times are estimates. They require the same source, metric and reset window, at least three snapshots spanning an hour, non-increasing values with positive consumption, and a latest value matching the successful result. Plan windows and OpenRouter effective remaining quota also require a valid reset after that query. The UI names the successful sample time and projected calendar date; cached estimates are not presented as days remaining from now.
+
+Source digests distinguish query configuration and credential reference names, without storing key contents. Rotating a key under the same reference cannot be detected; use a new reference name when switching accounts to avoid mixing their history. Ollama allowance limits are displayed and recorded but do not trigger remaining-balance alerts or depletion forecasts.
 
 ## Custom script
 
@@ -146,16 +164,16 @@ Click "立即查询" on the provider card for the exact error. `invalidEndpoint`
 
 **Settings saved but the dock line did not change?**
 
-Saving triggers a refresh; if nothing changed, run "立即查询" manually or wait for the next polling cycle.
+Saving updates configuration status and the cached display without requesting the provider. Run "立即查询" to fetch new usage, or wait for the next automatic query. Failed queries keep the last successful result and show a failure status.
 
 ## Development
 
 ```bash
-npm test                       # 52 tests: 50 pass, 2 online tests skipped
+npm test                       # offline regression; two online tests skip by default
 DSH_API_LIMIT_LIVE=1 npm test   # also hit real endpoints
 ```
 
-This release was not validated with real provider credentials, so live balance reads and the end-to-end dock line under real credentials remain unverified; the suite covers the offline paths and the in-host rendering logic.
+Real provider credentials were not used and the browser extension was disconnected, so live balance reads and interaction E2E for the revised Settings page and dock remain unverified. The suite covers offline paths and component logic; it does not prove that this revision is running in the actual host.
 
 Layout:
 

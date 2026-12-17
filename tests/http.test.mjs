@@ -1,8 +1,73 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import https from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
+import { Readable } from 'node:stream';
 import { apply } from '../index.js';
+import { normalizePlan, parsePlan } from '../plans.js';
+import { normalizeQuery } from '../providers.js';
 
-function harness({ config = {}, inherited, credential, configurable, settings } = {}) {
+function memoryStorage(initial = {}, initialSnapshots = {}) {
+  const rows = new Map(Object.entries(initial).map(([provider, record]) => [provider, structuredClone(record)]));
+  const snapshots = new Map(Object.entries(initialSnapshots).map(([key, record]) => [key, structuredClone(record)]));
+  return {
+    rows,
+    snapshots,
+    async open(spec) {
+      assert.equal(spec.version, 1);
+      const cacheDomain = spec.name === 'dsh_api_limit_cache';
+      assert.ok(cacheDomain || spec.name === 'dsh_api_limit_history');
+      const tableName = cacheDomain ? 'results' : 'snapshots';
+      const domainRows = cacheDomain ? rows : snapshots;
+      const schema = spec.tables[tableName].valueSchema;
+      return {
+        table(name) {
+          if (name !== tableName) throw new Error(`unexpected table: ${name}`);
+          return {
+            *entries() {
+              for (const [key, record] of domainRows) yield [key, schema.parse(record)];
+            },
+            async put(key, record) {
+              domainRows.set(key, structuredClone(schema.parse(record)));
+            },
+            async delete(key) {
+              domainRows.delete(key);
+            },
+          };
+        },
+        async close() {},
+      };
+    },
+  };
+}
+
+function stubHttps(t, respond) {
+  const original = https.request;
+  let calls = 0;
+  https.request = (url, options, callback) => {
+    calls += 1;
+    const outgoing = new EventEmitter();
+    outgoing.end = () => {
+      queueMicrotask(() => {
+        const payload = typeof respond === 'function' ? respond(calls, String(url)) : respond;
+        const incoming = Readable.from([Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload))]);
+        incoming.statusCode = 200;
+        callback(incoming);
+      });
+    };
+    return outgoing;
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    https.request = original;
+    syncBuiltinESMExports();
+  });
+  return { calls: () => calls };
+}
+
+function harness({ config = {}, inherited, credential, configurable, settings, storage } = {}) {
   const store = { config: structuredClone(config), handler: undefined, secrets: new Map(), warnings: [], dispose: undefined };
   const ctx = {
     fiber: { entry: { id: 'api-limit' } },
@@ -34,8 +99,16 @@ function harness({ config = {}, inherited, credential, configurable, settings } 
       listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],
       listConfigurableProviders: () => configurable ?? [{ provider: 'deepseek', displayName: 'DeepSeek', nativeAuth: { env: ['DEEPSEEK_API_KEY'], oauth: false } }],
     },
-    get: name => (name === 'settings' && settings ? { describe: () => settings } : undefined),
+    get: name => {
+      if (name === 'settings') return settings ? { describe: () => settings } : undefined;
+      if (name === 'storageDomain') return storage;
+      return undefined;
+    },
     connection: { fetch: { register: handler => { store.handler = handler; return () => {}; } } },
+    effect(create) {
+      store.dispose = create();
+      return store.dispose;
+    },
     on(event, handler) {
       if (event === 'dispose') store.dispose = handler;
     },
@@ -64,6 +137,7 @@ test('providers action returns token plan list, reusable credential names and de
   }]);
   assert.deepEqual(body.settings, {
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
+    historyRetentionDays: 30,
     showUnconfigured: true,
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
@@ -119,10 +193,15 @@ test('overview lists only configured providers and starts without cached values'
   const filled = await app.call({ action: 'overview' });
   assert.deepEqual(filled.body.items, [{
     provider: 'deepseek', name: 'DeepSeek', kind: 'plan', preset: 'kimi', result: null,
+    history: [],
+    alert: { balanceThreshold: null, balanceUnit: '', planPercent: null },
+    triggeredAlerts: [],
+    failure: null,
   }]);
   assert.deepEqual(filled.body.configuredProviders, ['deepseek']);
   assert.deepEqual(filled.body.settings, {
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
+    historyRetentionDays: 30,
     showUnconfigured: true,
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
@@ -136,6 +215,257 @@ test('overview follows the disabled switch and refreshAll refuses while disabled
   const refused = await app.call({ action: 'refreshAll' });
   assert.equal(refused.status, 400);
   assert.deepEqual(refused.body, { error: 'disabled' });
+});
+
+test('trial queries return a preview without writing cache, history, or failure state', async t => {
+  const storage = memoryStorage();
+  const app = harness({ storage, credential: { ref: 'DEEPSEEK_API_KEY', value: 'sk-test' } });
+  const network = stubHttps(t, {
+    is_available: true,
+    balance_infos: [{ currency: 'CNY', total_balance: 12.5 }],
+  });
+  const trial = await app.call({
+    action: 'trial', provider: 'deepseek',
+    query: { preset: 'deepseek', auth: 'bearer', ref: 'DEEPSEEK_API_KEY' },
+  });
+  assert.equal(trial.status, 200, JSON.stringify(trial.body));
+  assert.equal(trial.body.trial, true);
+  assert.equal(trial.body.result.metrics[0].value, 12.5);
+  assert.equal(network.calls(), 1);
+  assert.equal(storage.rows.size, 0);
+  assert.equal(storage.snapshots.size, 0);
+  const overview = await app.call({ action: 'overview' });
+  assert.equal(overview.body.items.length, 0, 'a draft is not a configured provider');
+  await app.dispose();
+});
+
+test('history is restored and predicts only within the matching query source', async () => {
+  const query = normalizePlan({ kind: 'plan', preset: 'kimi', ref: 'KIMI_KEY' });
+  const sourceId = createHash('sha256').update(JSON.stringify(query)).digest('hex');
+  const now = Date.now();
+  const checkedAt = new Date(now).toISOString();
+  const metric = value => ({ key: 'remaining', label: '剩余额度', value, unit: 'USD', scope: 'account', resetAt: '' });
+  const cached = {
+    kind: 'plan', preset: 'kimi', provider: 'deepseek', checkedAt,
+    metrics: [metric(60)],
+  };
+  const samples = [
+    { checkedAt: new Date(now - 7_200_000).toISOString(), sourceId, metrics: [metric(100)] },
+    { checkedAt: new Date(now - 3_600_000).toISOString(), sourceId, metrics: [metric(80)] },
+    { checkedAt, sourceId, metrics: [metric(60)] },
+  ];
+  const storage = memoryStorage(
+    { deepseek: { result: cached, sourceId } },
+    Object.fromEntries(samples.map(sample => [`deepseek:${Date.parse(sample.checkedAt)}`, { provider: 'deepseek', sample }])),
+  );
+  const app = harness({
+    config: { providers: { deepseek: query } },
+    storage,
+  });
+  const overview = await app.call({ action: 'overview' });
+  const trend = overview.body.items[0].history[0];
+  assert.equal(trend.sampleCount, 3);
+  assert.equal(trend.ratePerDay, 480);
+  assert.equal(trend.daysToEmpty, 0.13);
+  assert.equal(trend.estimatedAt, new Date(now + 10_800_000).toISOString(), 'the estimate stays anchored to the successful sample');
+
+  await app.call({ action: 'save', provider: 'deepseek', query: { ...query, ref: 'OTHER_KEY' } });
+  const changed = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(changed.body.error, 'missingCredential');
+  const after = await app.call({ action: 'overview' });
+  assert.equal(after.body.items[0].history[0].sampleCount, 3, 'failed queries keep the prior result tied to its source');
+  assert.equal(after.body.items[0].failure.code, 'missingCredential');
+  await app.dispose();
+});
+
+test('numeric-string metrics enter history and alerts without merging a changed endpoint source', async t => {
+  const oldQuery = normalizeQuery({
+    preset: 'custom', auth: 'none', ref: '', url: 'https://usage.invalid/v1', unit: 'USD', paths: { remaining: '/remaining' },
+  });
+  const sourceId = createHash('sha256').update(JSON.stringify(oldQuery)).digest('hex');
+  const now = Date.now();
+  const metric = value => ({ key: 'remaining', value, unit: 'USD', scope: '' });
+  const checkedAt = new Date(now).toISOString();
+  const cached = { kind: 'api', preset: 'custom', provider: 'deepseek', checkedAt, metrics: [metric(60)] };
+  const samples = [100, 80, 60].map((value, index) => ({
+    checkedAt: new Date(now - (2 - index) * 3_600_000).toISOString(), sourceId, metrics: [metric(value)],
+  }));
+  const storage = memoryStorage(
+    { deepseek: { result: cached, sourceId } },
+    Object.fromEntries(samples.map(sample => [`deepseek:${Date.parse(sample.checkedAt)}`, { provider: 'deepseek', sample }])),
+  );
+  const app = harness({ config: { providers: { deepseek: oldQuery } }, storage });
+  assert.equal((await app.call({ action: 'overview' })).body.items[0].history[0].sampleCount, 3, 'unlabeled current metrics match compacted samples');
+  await app.call({ action: 'saveAlert', provider: 'deepseek', alert: { balanceThreshold: 55, balanceUnit: 'USD' } });
+  assert.equal((await app.call({ action: 'save', provider: 'deepseek', query: { ...oldQuery, url: 'https://usage.invalid/v2' } })).status, 200);
+  const network = stubHttps(t, { remaining: '50.25' });
+  const queried = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(queried.status, 200, JSON.stringify(queried.body));
+  assert.equal(queried.body.result.metrics[0].value, '50.25', 'the existing provider display value stays unchanged');
+  assert.deepEqual(queried.body.triggeredAlerts.map(alert => alert.value), [50.25]);
+  assert.equal(queried.body.history[0].label, 'remaining');
+  assert.equal(queried.body.history[0].sampleCount, 1, 'old endpoint history cannot influence the new source');
+  assert.equal(queried.body.history[0].daysToEmpty, null);
+  assert.equal(network.calls(), 1);
+  const savedSample = [...storage.snapshots.values()].find(record => record.sample.checkedAt === queried.body.result.checkedAt && record.sample.sourceId !== sourceId);
+  assert.equal(savedSample.sample.metrics[0].value, 50.25);
+  await app.dispose();
+});
+
+test('plan forecasts require a future reset and exclude samples from another window', async () => {
+  const query = normalizePlan({ kind: 'plan', preset: 'kimi', ref: 'KIMI_KEY' });
+  const sourceId = createHash('sha256').update(JSON.stringify(query)).digest('hex');
+  const now = Date.now();
+  for (const resetAt of ['', new Date(now - 1_000).toISOString(), new Date(now + 86_400_000).toISOString()]) {
+    const metric = value => ({ key: 'planWindow', value, unit: '%', scope: 'plan', resetAt });
+    const checkedAt = new Date(now).toISOString();
+    const cached = { kind: 'plan', preset: 'kimi', provider: 'deepseek', checkedAt, metrics: [metric(60)] };
+    const samples = [100, 80, 60].map((value, index) => ({
+      checkedAt: new Date(now - (2 - index) * 3_600_000).toISOString(), sourceId, metrics: [metric(value)],
+    }));
+    samples.unshift({
+      checkedAt: new Date(now - 10_800_000).toISOString(), sourceId,
+      metrics: [{ ...metric(20), resetAt: new Date(now + 172_800_000).toISOString() }],
+    });
+    const storage = memoryStorage(
+      { deepseek: { result: cached, sourceId } },
+      Object.fromEntries(samples.map(sample => [`deepseek:${Date.parse(sample.checkedAt)}`, { provider: 'deepseek', sample }])),
+    );
+    const app = harness({ config: { providers: { deepseek: query } }, storage });
+    const trend = (await app.call({ action: 'overview' })).body.items[0].history[0];
+    assert.equal(trend.sampleCount, resetAt && Date.parse(resetAt) <= now ? 2 : 3, 'only observations before the matching reset enter the trend');
+    const predictable = resetAt && Date.parse(resetAt) > now;
+    assert.equal(trend.daysToEmpty, predictable ? 0.13 : null);
+    assert.equal(trend.ratePerDay, predictable ? 480 : null);
+    await app.dispose();
+  }
+});
+
+test('OpenRouter result reset time belongs only to effectiveRemaining history', async () => {
+  const sourceId = createHash('sha256').update('openrouter-key-fixture').digest('hex');
+  const now = Date.now();
+  const checkedAt = new Date(now).toISOString();
+  const resetAt = new Date(now + 86_400_000).toISOString();
+  const metric = (key, value, scope) => ({ key, value, unit: 'USD', scope });
+  const cached = {
+    kind: 'api', preset: 'openrouterKey', provider: 'deepseek', checkedAt, resetAt,
+    metrics: [metric('effectiveRemaining', 60, ''), metric('remaining', 60, 'key')],
+  };
+  const samples = [100, 80, 60].map((value, index) => ({
+    checkedAt: new Date(now - (2 - index) * 3_600_000).toISOString(), sourceId,
+    metrics: [metric('effectiveRemaining', value, ''), metric('remaining', value, 'key')]
+      .map(item => ({ ...item, resetAt: item.key === 'effectiveRemaining' ? resetAt : '' })),
+  }));
+  const storage = memoryStorage(
+    { deepseek: { result: cached, sourceId } },
+    Object.fromEntries(samples.map(sample => [`deepseek:${Date.parse(sample.checkedAt)}`, { provider: 'deepseek', sample }])),
+  );
+  const app = harness({ config: { providers: { deepseek: { preset: 'openrouterKey', auth: 'bearer' } } }, storage });
+  const trends = (await app.call({ action: 'overview' })).body.items[0].history;
+  assert.deepEqual(trends.map(item => item.sampleCount), [3, 3]);
+  assert.deepEqual(trends.map(item => item.daysToEmpty), [0.13, 0.13]);
+  await app.dispose();
+});
+
+test('Ollama allowance is a limit and cannot trigger a balance alert', async () => {
+  const parsed = await parsePlan('ollamaCloud', { included: { balance_usd: 20, allowance_usd: 5 } });
+  const cached = { ...parsed, kind: 'plan', preset: 'ollamaCloud', provider: 'deepseek', checkedAt: new Date().toISOString() };
+  const app = harness({
+    config: { providers: { deepseek: { kind: 'plan', preset: 'ollamaCloud' } } },
+    storage: memoryStorage({ deepseek: { result: cached } }),
+  });
+  const saved = await app.call({ action: 'saveAlert', provider: 'deepseek', alert: { balanceThreshold: 10, balanceUnit: 'USD' } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.triggeredAlerts, []);
+  const raised = await app.call({ action: 'saveAlert', provider: 'deepseek', alert: { balanceThreshold: 25, balanceUnit: 'USD' } });
+  assert.deepEqual(raised.body.triggeredAlerts.map(item => item.label), ['余额']);
+  await app.dispose();
+});
+
+test('alert thresholds are persisted and recalculated against the latest cached result', async () => {
+  const cached = {
+    kind: 'plan', preset: 'kimi', provider: 'deepseek', checkedAt: new Date().toISOString(),
+    metrics: [{ key: 'planWindow', label: '5 小时窗口', value: 22, unit: '%' }],
+  };
+  const app = harness({
+    config: {
+      providers: { deepseek: { kind: 'plan', preset: 'kimi', ref: 'KIMI_KEY' } },
+    },
+    storage: memoryStorage({ deepseek: { result: cached } }),
+  });
+  const saved = await app.call({ action: 'saveAlert', provider: 'deepseek', alert: { planPercent: 25 } });
+  assert.deepEqual(saved.body.triggeredAlerts.map(item => item.kind), ['plan']);
+  const read = await app.call({ action: 'read', provider: 'deepseek' });
+  assert.equal(read.body.alert.planPercent, 25);
+  assert.equal(read.body.triggeredAlerts[0].value, 22);
+  await app.dispose();
+});
+
+test('a persisted cached result is shown on startup and survives a failed new query', async () => {
+  const cached = {
+    kind: 'plan', preset: 'kimi', provider: 'deepseek',
+    metrics: [{ key: 'planWindow', label: '5 小时窗口', value: 32, unit: '%' }],
+    checkedAt: '2026-01-02T03:04:05.000Z',
+  };
+  const storage = memoryStorage({ deepseek: { result: cached } });
+  const app = harness({
+    config: { providers: { deepseek: { kind: 'plan', preset: 'kimi', ref: 'KIMI_KEY' } } },
+    storage,
+  });
+  const first = await app.call({ action: 'overview' });
+  assert.deepEqual(first.body.items[0].result, cached);
+  const read = await app.call({ action: 'read', provider: 'deepseek' });
+  assert.deepEqual(read.body.cached, cached);
+
+  const failed = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(failed.status, 400);
+  assert.equal(failed.body.error, 'missingCredential');
+  const last = await app.call({ action: 'overview' });
+  assert.deepEqual(last.body.items[0].result, cached);
+  assert.deepEqual(storage.rows.get('deepseek'), { result: cached });
+  await app.dispose();
+});
+
+test('a successful query replaces the persisted cache and saving config keeps the last result', async t => {
+  const storage = memoryStorage();
+  const app = harness({
+    storage,
+    credential: { ref: 'DEEPSEEK_API_KEY', value: 'sk-env-reuse' },
+  });
+  const network = stubHttps(t, call => ({
+    is_available: true,
+    balance_infos: [{ currency: 'CNY', total_balance: call === 1 ? 12.5 : 20 }],
+  }));
+  const query = { preset: 'deepseek', auth: 'bearer', ref: 'DEEPSEEK_API_KEY' };
+  assert.equal((await app.call({ action: 'save', provider: 'deepseek', query })).status, 200);
+  const first = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.result.metrics[0].value, 12.5);
+  assert.equal(network.calls(), 1);
+  assert.deepEqual(storage.rows.get('deepseek').result, first.body.result);
+  assert.match(storage.rows.get('deepseek').sourceId, /^[a-f0-9]{64}$/);
+
+  assert.equal((await app.call({ action: 'save', provider: 'deepseek', query })).status, 200);
+  const saved = await app.call({ action: 'overview' });
+  assert.deepEqual(saved.body.items[0].result, first.body.result, 'saving a query config does not erase its cached balance');
+
+  const second = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.result.metrics[0].value, 20);
+  assert.notEqual(second.body.result.checkedAt, first.body.result.checkedAt);
+  assert.deepEqual(storage.rows.get('deepseek').result, second.body.result);
+  assert.match(storage.rows.get('deepseek').sourceId, /^[a-f0-9]{64}$/);
+  await app.dispose();
+
+  const fresh = harness({ config: app.config, storage });
+  const loaded = await fresh.call({ action: 'overview' });
+  assert.deepEqual(loaded.body.items[0].result, second.body.result, 'a new plugin instance restores the last persisted result');
+  const failed = await fresh.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(failed.status, 400);
+  assert.equal(failed.body.error, 'missingCredential');
+  const kept = await fresh.call({ action: 'overview' });
+  assert.deepEqual(kept.body.items[0].result, second.body.result, 'a failed refresh keeps the previous cached result');
+  await fresh.dispose();
 });
 
 test('rejects requests without the plugin header', async () => {
@@ -187,6 +517,7 @@ test('settings are clamped and persisted', async () => {
   const saved = await app.call({ action: 'saveSettings', enabled: true, timeoutSeconds: 999, intervalMinutes: -5 });
   assert.deepEqual(saved.body.settings, {
     enabled: true, timeoutSeconds: 60, intervalMinutes: 0,
+    historyRetentionDays: 30,
     showUnconfigured: true,
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
