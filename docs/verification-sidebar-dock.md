@@ -44,19 +44,17 @@
 | 全部离线测试文件：plans、reuse、templates、script、http、client、live-reuse（`DSH_API_LIMIT_LIVE=0`） | 99 项：96 通过、0 失败、3 跳过，退出码 0 | `live-reuse` 读取本机 `E:\dsh\profiles\desktop` 的已配置服务商地址做地址构造校验，不发送额度查询。3 项跳过需要显式开启真实外部网络探测。 |
 | 跳过项 | Kimi 真实 TLS 鉴权探测、所有内置计划端点生产 DNS 探测、脚本真实公网请求 | 测试文件以 `DSH_API_LIMIT_LIVE=1` 才启用，本次发布未开启；Node 另输出本机额外证书路径失效的环境警告，未影响离线测试结果。 |
 
-## 未完成的 npm 发布与后续动作
+## npm 发布与 registry 核验
 
-- `npm whoami` 通过（账号 `txc2768651338`）；`npm publish --ignore-scripts --access public` 实际执行并返回退出码 1、`npm error code EOTP`，npm 要求账号持有人在浏览器完成一次性授权。发布没有成功，也没有产生 registry 版本。
-- 发布尝试后读回 registry：`latest` 仍为 `1.4.0`，修改时间仍为 `2026-12-17T17:10:52.135Z`；`npm view dsh-api-limit@1.5.0` 返回 404。npm 列表仍只有 `1.0.0`–`1.4.0` 与早期 `0.0.0-stage`。
-- 按 npm EOTP 规则未重试。需要账号持有人在自己终端执行以下命令并完成浏览器授权；完成后还必须重新读回 registry、下载公开 tarball 并解包校验，不能以本记录代替：
-
-```powershell
-Set-Location D:\PersonalFile\TXC\Project\dsh-api-limit
-npm publish --ignore-scripts --access public
-```
+- `npm whoami` 通过（账号 `txc2768651338`）。首次 `npm publish --ignore-scripts --access public` 返回退出码 1、`npm error code EOTP`，要求账号持有人在浏览器完成一次性授权；当时 registry 读回仍为 `latest=1.4.0`，`npm view dsh-api-limit@1.5.0` 返回 404，所以记录为未发布并等待用户授权。
+- 用户完成浏览器授权并回复后，先直接轮询 registry（约 90 秒内仍返回 404 / latest 1.4.0），随后再次执行同一条 publish 命令，退出码 1，明确返回 `You cannot publish over the previously published versions: 1.5.0.`。这说明首次带 EOTP 的发布在授权后已由 npm 服务端落库，第二次调用没有产生重复版本。
+- 随后 `npm view` 与带缓存破坏参数的真实 HTTPS registry JSON 均读回：`version=1.5.0`、`dist-tags.latest=1.5.0`，`time["1.5.0"]=2026-12-20T09:37:00.030Z`，`time.modified=2026-12-20T09:37:00.183Z`；版本列表为 `0.0.0-stage, 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.4.0, 1.5.0`。发布已完成。
+- `dist.tarball=https://registry.npmjs.org/dsh-api-limit/-/dsh-api-limit-1.5.0.tgz`，`dist.integrity=sha512-xeVexSc/+N2dMQyuwfrHMTHLBNT9GQ2dIs73GG966QFTb5p/sDMw9SnMc2UDy9ZUflnYIwiNq0eCFy6hNSOxiQ==`，`dist.shasum=22d2b3743a95e66ff7f4265104dd185c1f2b8dd6`，`dist.fileCount=13`，`dist.unpackedSize=219495`，`maintainers` 为 `txc2768651338`，`license=MIT`。
+- 真实下载 registry tarball（61,423 字节）：SHA-256 为 `3750ed15bb5394bc7e77e2a59bd2a4b43bb78d25aa8bfc6d0f2925403bbe03c6`，SHA-1 为 `22d2b3743a95e66ff7f4265104dd185c1f2b8dd6`，本地计算的 SHA-512 SRI 与 `dist.integrity` 完全一致。它与项目根归档、GitHub Release 资产同一摘要，确认三处交付物字节一致。
+- 解包 registry tarball 后为 13 个预期文件；包内 `name=dsh-api-limit`、`version=1.5.0`、`license=MIT`，`client.js` 的 `packageVersion='1.5.0'`。`index.js`、`providers.js`、`plans.js`、`client.js` 通过 `node --check`（退出码 0）；包内 README、usage、JS 入口、package.json 与 LICENSE 的 SHA-256 同工作树一致。以 Node 导入包内服务器入口成功，导出 `apply, inject, name`，`name=api-limit`、`inject=["connection","llm","credentials","configEditor"]`；客户端入口设计为 DSH 浏览器加载器执行，交互行为由带浏览器式全局的客户端测试覆盖，不当作裸 Node 模块导入。
 
 ## 审计、未验证范围与清理
 
 - 发布前运行技能自带 `audit_public_project.sh`：33 个文件、0 个 issues、2 个 warnings。警告一为历史 `docs/verification.md` 记录了本机额外证书路径失效的环境提示（无凭据）；警告二为父目录仓库检测提示。已复核，待发布源码与归档未含令牌、密钥、本地诊断索引或私有素材。
 - 本次发布验证没有重新执行真实 DSH 宿主窗口中的交互式 E2E：侧边栏底部的实际观感、圆环在不同服务商数据下的显示、折叠按钮点击与刷新后的持久化、亮暗主题与窄窗口排版均只有客户端自动化断言覆盖，未在本轮真实界面验收。3 项在线测试也未运行。Git push、GitHub API/资产下载与 npm registry 查询均使用真实远端。
-- 临时目录 `E:\dsh\Workspace\dsh-api-limit-release-1.5.0` 仅用于本轮 npm 缓存/日志、测试输出、dry-run 清单、草稿与公开资产下载、解包校验。清理前已解析核实绝对路径与内容，随后整目录删除，`Test-Path` 返回 `False`。项目根的正式归档 `dsh-api-limit-1.5.0.tgz`、既有旧版本归档、源码与用户文件均保留。npm 待授权完成后另建临时目录做 registry 核验并在完成时清理。
+- 临时目录 `E:\dsh\Workspace\dsh-api-limit-release-1.5.0` 仅用于首轮 npm 缓存/日志、测试输出、dry-run 清单、草稿与公开资产下载、解包校验；`E:\dsh\Workspace\dsh-api-limit-npm-verify-1.5.0` 仅用于授权后的 registry 查询、发布回执、tarball 下载与解包。两个目录都在清理前解析核实绝对路径与内容，随后整目录删除，`Test-Path` 均返回 `False`。项目根的正式归档 `dsh-api-limit-1.5.0.tgz`、既有旧版本归档、源码与用户文件均保留；本轮验证没有遗留运行中的进程或待清理的测试文件。
