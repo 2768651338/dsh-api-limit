@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, QueryError } from './providers.js';
+import { baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, resolveApiQuery, QueryError } from './providers.js';
 import { normalizePlan, queryPlan, PLAN_LIST } from './plans.js';
 
 export const name = 'api-limit';
@@ -510,10 +510,10 @@ export function apply(ctx, config = {}) {
     return undefined;
   }
 
-  function normalizeSaved(saved) {
+  function normalizeSaved(saved, provider) {
     if (saved.kind === 'plan') return normalizePlan(saved);
     if (saved.kind === 'script') return normalizeScript(saved);
-    return normalizeQuery(saved);
+    return resolveApiQuery(saved, () => providerBaseUrl(provider));
   }
 
   function querySourceId(query) {
@@ -522,11 +522,7 @@ export function apply(ctx, config = {}) {
 
   async function run(provider, saved, signal, { persist = true } = {}) {
     try {
-      let query = normalizeSaved(saved);
-      if (query.kind === 'api' && query.preset !== 'custom' && !query.url) {
-        const shared = providerBaseUrl(provider);
-        if (shared) query = { ...query, url: shared };
-      }
+      const query = normalizeSaved(saved, provider);
       const needsCredential = query.kind === 'plan' || query.kind === 'script' || query.auth !== 'none';
       const credential = needsCredential ? await resolveCredential(provider, query) : undefined;
       const timeout = settings.timeoutSeconds * 1000;

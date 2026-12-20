@@ -50,7 +50,7 @@ git clone https://github.com/2768651338/dsh-api-limit
 dsh plugin --profile <profile> add ./dsh-api-limit
 ```
 
-Requires DeepSeek Harness on desktop or web; DS Bot's Bot mode needs a host that provides `conversation.input.dock` (available since 0.3.0-rc.2). The plugin registers the `settings.section`, `conversation.composer.dock` and `conversation.input.dock` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
+Requires DeepSeek Harness on desktop or web with a host version matching `>=0.3.0-rc.2 <0.4.0-0`, declared in `package.json` under `engines.dsh`. DS Bot's Bot mode needs a host that provides `conversation.input.dock` (available since 0.3.0-rc.2). The plugin registers the `settings.section`, `conversation.composer.dock` and `conversation.input.dock` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
 
 ## Quick start
 

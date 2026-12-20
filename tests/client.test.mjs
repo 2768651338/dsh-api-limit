@@ -183,7 +183,7 @@ render('client only requests the slots service', async () => {
 render('action colors stay readable in both themes without inheriting the near-white host brand', async () => {
   const { mod } = await load();
   const { styles, STYLE_VERSION } = mod.__testing;
-  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.3');
+  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.4');
   const action = cssToken(styles, 'action');
   const hover = cssToken(styles, 'action-hover');
   const active = cssToken(styles, 'action-active');

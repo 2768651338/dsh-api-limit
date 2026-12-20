@@ -125,6 +125,14 @@ export function normalizeQuery(input) {
   return { preset, auth, ref, url, unit, paths };
 }
 
+export function resolveApiQuery(input, readProviderBaseUrl) {
+  const query = normalizeQuery(input);
+  // API queries also use the legacy shape without a kind field after normalization.
+  if (!templatePresets.has(query.preset) || query.url) return query;
+  const shared = readProviderBaseUrl();
+  return shared ? { ...query, url: baseFromRequest(shared) } : query;
+}
+
 export function templateUrl(query) {
   const base = String(query.url ?? '').replace(/\/+$/, '');
   if (!base) throw new QueryError('missingEndpoint', 400, undefined, '该服务商没有配置请求地址，请在设置中填写接口基址。');

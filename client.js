@@ -24,6 +24,18 @@ window.__ModuleLoader__.load({
       { id: 'global', label: '全局设置' },
       { id: 'providers', label: '模型服务商' },
     ];
+    const packageVersion = '1.4.0'; // Keep in sync with package.json when releasing.
+    const footerDictionaries = {
+      'zh-CN': {
+        support: '项目支持', star: '点个 Star ⭐', starAccessible: '点个 Star ⭐（在新标签页中打开）',
+        feedback: '遇到问题？提 issue ↗', feedbackAccessible: '遇到问题？提 issue（在新标签页中打开）',
+      },
+      en: {
+        support: 'Project support', star: 'Star on GitHub ⭐', starAccessible: 'Star on GitHub (opens in a new tab)',
+        feedback: 'Report an issue ↗', feedbackAccessible: 'Report an issue (opens in a new tab)',
+      },
+    };
+    const footerFallback = footerDictionaries['zh-CN'];
     const errors = { invalidEndpoint: '无法解析该接口地址，请检查是否写完整。', endpointNotHttps: '接口地址必须以 https:// 开头。', endpointHasParameters: '接口地址不能携带查询参数（?）、片段（#）或账号密码。', endpointNotPublicName: '接口地址必须使用公网域名，不能用 IP 地址或本机名。', missingEndpoint: '请填写接口基址，或确认该服务商已在 DSH 设置里配置了请求地址。', missingPaths: '请至少填写一个响应字段路径。', invalidPath: '字段路径须以 / 开头。', invalidUserId: 'New API 用户 ID 需为数字。', missingCredential: '凭据引用未配置或未找到。', invalidCredentialRef: '请输入有效的凭据引用名。', mappingMismatch: '配置的字段不存在或其值不是有效数字。', privateEndpoint: '接口域名指向非公网地址。', timeout: '查询超时。', invalidResponse: '接口响应格式不符合预期。', invalidProvider: '未知的模型服务商。', upstreamStatus: '上游接口拒绝了查询。', notConfigured: '请先保存查询配置。', redirectBlocked: '接口返回了重定向，请填写最终地址。', busy: '该服务商正在查询，或并行查询已达上限。', disabled: '用量查询已关闭，请在设置中启用。', invalidCredential: '凭据内容包含不可发送的字符。', responseTooLarge: '接口响应过大。', networkError: '网络请求失败。', cancelled: '查询已取消。', disabledByToggle: '用量查询已关闭。', invalidRef: '凭据名需以字母或下划线开头，且只含字母、数字与下划线。', invalidSecret: '密钥不能为空，也不能包含空格或非 ASCII 字符。', credentialReadOnly: '该凭据不可写入，请换一个引用名。', invalidOrganization: '请填写智谱团队的组织 ID。', invalidProject: '请填写智谱团队的项目 ID。', missingScript: '请填写查询脚本。', scriptTooLong: '脚本过长（上限 20000 字符）。', invalidScript: '脚本格式不正确：需要是用圆括号包住、包含 request 与 extractor 的对象。', missingBaseUrl: '请填写脚本使用的接口基址。', scriptFailed: '脚本执行失败。', invalidAlert: '预警值无效，请检查范围与单位。' };
     const empty = () => ({ kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '', url: '', userId: '', unit: '', paths: {}, script: '', baseUrl: '' });
     const sampleScript = `({
@@ -44,7 +56,7 @@ window.__ModuleLoader__.load({
     const DOCK_HOST_STYLE = 'style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]';
 
     const STYLE_ID = 'dsh-api-limit-style';
-    const STYLE_VERSION = 'dsh-api-limit@1.0.3';
+    const STYLE_VERSION = 'dsh-api-limit@1.0.4';
     const styles = `
 .dshal{--dshal-r:14px;--dshal-text:var(--dsw-alias-label-primary,currentColor);--dshal-muted:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 62%,transparent));--dshal-accent:var(--dsw-alias-brand-primary,#4f7cff);--dshal-action:#2563eb;--dshal-action-hover:#1d4ed8;--dshal-action-active:#1e40af;--dshal-on-action:#ffffff;--dshal-switch-off:#8e8e93;--dshal-focus:#2563eb;--dshal-ok:var(--dsw-alias-state-success-primary,#2f9e68);--dshal-warn:var(--dsw-alias-state-warn-primary,#b8860b);--dshal-err:var(--dsw-alias-state-error-primary,#cf4b4b);--dshal-idle:var(--dsw-alias-state-idle-primary,color-mix(in srgb,currentColor 45%,transparent));--dshal-s1:var(--dsw-alias-bg-layer-1,color-mix(in srgb,currentColor 4%,transparent));--dshal-s2:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 7%,transparent));--dshal-w:400;--dshal-wb:600;color:var(--dshal-text);font-weight:var(--dshal-w);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .dshal[data-scheme=dark]{--dshal-focus:#60a5fa;--dshal-w:360;--dshal-wb:560}
@@ -96,7 +108,7 @@ window.__ModuleLoader__.load({
 .dshal-btn-ghost:not(:disabled):hover{background:color-mix(in srgb,var(--dshal-text) 7%,transparent);color:var(--dshal-text)}
 .dshal-btn-danger,.dshal-btn-text.dshal-btn-danger{background:transparent;color:var(--dshal-err)}
 .dshal-btn-danger:not(:disabled):hover,.dshal-btn-text.dshal-btn-danger:not(:disabled):hover{background:color-mix(in srgb,var(--dshal-err) 10%,transparent);color:var(--dshal-err)}
-.dshal :is(button,input,select,textarea):focus-visible{outline:2px solid var(--dshal-focus);outline-offset:2px}
+.dshal :is(a,button,input,select,textarea):focus-visible{outline:2px solid var(--dshal-focus);outline-offset:2px}
 .dshal-providers{display:grid;gap:9px;grid-template-columns:repeat(auto-fill,minmax(214px,1fr))}
 .dshal-provider{display:grid;gap:5px;padding:11px 12px;border:0;border-radius:12px;background:var(--dshal-s2);color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background .18s ease,transform .18s ease,box-shadow .18s ease}
 .dshal-provider:hover{transform:translateY(-1px);box-shadow:0 10px 22px -18px color-mix(in srgb,#000 55%,transparent)}
@@ -125,6 +137,11 @@ window.__ModuleLoader__.load({
 .dshal-metric dt{color:var(--dshal-muted);font-size:.82rem}
 .dshal-metric dd{margin:0;font-weight:var(--dshal-wb);font-size:.95rem}
 .dshal-meta{display:flex;gap:14px;flex-wrap:wrap;color:var(--dshal-muted);font-size:.76rem}
+.dshal-footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--dshal-text) 3%,transparent);color:var(--dshal-muted);font-size:.76rem;line-height:1.4}
+.dshal-footer-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.dshal-footer a{color:inherit;text-decoration:none}
+.dshal-footer a:hover{color:var(--dshal-text);text-decoration:underline;text-underline-offset:2px}
+.dshal-footer-version{margin-left:auto;color:var(--dshal-muted);white-space:nowrap}
 .dshal-dock{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%;font-size:.74em;line-height:1.5;color:var(--dshal-muted)}
 .dshal-slot{display:flex;justify-content:center;box-sizing:border-box;width:100%;max-width:calc(var(--dsh-composer-card-max-width,912px) + var(--dsh-composer-side-clearance,16px) + var(--dsh-composer-side-clearance,16px));margin:0 auto;padding:0 var(--dsh-composer-side-clearance,16px)}
 .dshal-slot>.dshal-dock{justify-content:center;min-width:0;max-width:100%}
@@ -291,6 +308,37 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       if (/失败|错误|无法|不正确|请|超时|拒绝/.test(text)) return 'err';
       if (/处理中|读取/.test(text)) return undefined;
       return 'warn';
+    }
+
+    function useFooterText() {
+      const locale = typeof pluginContext?.get === 'function' ? pluginContext.get('locale') : null;
+      const getSnapshot = () => locale?.getSnapshot?.() ?? null;
+      useSyncExternalStore(
+        onChange => locale?.subscribe?.(onChange) ?? (() => {}),
+        getSnapshot,
+        getSnapshot,
+      );
+      const translate = typeof locale?.bind === 'function' ? locale.bind('dsh-api-limit-footer') : null;
+      return key => {
+        const value = translate?.(key);
+        return value && value !== key ? value : footerFallback[key];
+      };
+    }
+
+    function SupportFooter() {
+      const text = useFooterText();
+      return h('footer', { className: 'dshal-footer' },
+        h('nav', { className: 'dshal-footer-links', 'aria-label': text('support') },
+          h('a', {
+            href: 'https://github.com/2768651338/dsh-api-limit', target: '_blank', rel: 'noopener noreferrer',
+            'aria-label': text('starAccessible'),
+          }, text('star')),
+          h('span', { 'aria-hidden': 'true' }, '·'),
+          h('a', {
+            href: 'https://github.com/2768651338/dsh-api-limit/issues', target: '_blank', rel: 'noopener noreferrer',
+            'aria-label': text('feedbackAccessible'),
+          }, text('feedback'))),
+        h('span', { className: 'dshal-footer-version' }, `v${packageVersion}`));
     }
 
     async function call(action, fields, signal) {
@@ -1101,7 +1149,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 h('span', { className: 'dshal-provider-name' }, item.name),
                 h('span', { className: 'dshal-dot', 'data-on': item.enabled })),
               h('span', { className: 'dshal-provider-sum' }, item.enabled ? routeSummary(item) : '未开启额度查询')))),
-            provider && h(Route, { key: provider.id, provider, plans, settings }))));
+            provider && h(Route, { key: provider.id, provider, plans, settings }))),
+        h(SupportFooter));
     }
 
     return {
@@ -1113,6 +1162,15 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       },
       apply(ctx) {
         pluginContext = ctx;
+        const locale = typeof ctx.get === 'function' ? ctx.get('locale') : null;
+        if (typeof locale?.register === 'function' && typeof ctx.effect === 'function') {
+          ctx.effect(() => {
+            const disposeDictionaries = Object.entries(footerDictionaries).map(([localeId, dictionary]) => (
+              locale.register('dsh-api-limit-footer', localeId, dictionary)
+            ));
+            return () => disposeDictionaries.forEach(dispose => dispose());
+          });
+        }
         ensureStyles();
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section', id: 'dsh-api-limit', order: 11, label: '模型 API 额度',

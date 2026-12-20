@@ -50,7 +50,7 @@ git clone https://github.com/2768651338/dsh-api-limit
 dsh plugin --profile <profile> add ./dsh-api-limit
 ```
 
-要求：DeepSeek Harness 桌面端或 Web 端；DS Bot 的 Bot 模式需要宿主提供 `conversation.input.dock`（0.3.0-rc.2 起）。插件注册 `settings.section`、`conversation.composer.dock` 与 `conversation.input.dock` 插槽，并读取宿主的 `settings`、`credentials`、`modelDirectories`、`llm` 服务。
+要求：DeepSeek Harness 桌面端或 Web 端，宿主版本范围为 `>=0.3.0-rc.2 <0.4.0-0`（已在 `package.json` 的 `engines.dsh` 中声明）。DS Bot 的 Bot 模式需要宿主提供 `conversation.input.dock`（0.3.0-rc.2 起）。插件注册 `settings.section`、`conversation.composer.dock` 与 `conversation.input.dock` 插槽，并读取宿主的 `settings`、`credentials`、`modelDirectories`、`llm` 服务。
 
 ## 快速开始
 
