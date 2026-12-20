@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-api-limit)](https://www.npmjs.com/package/dsh-api-limit) ![downloads](https://img.shields.io/npm/dm/dsh-api-limit) ![license](https://img.shields.io/npm/l/dsh-api-limit)
 
-Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line near the composer. One query per provider, shared by all of its models, reusing the API key you already saved.
+Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line near the composer or at the bottom of the left sidebar. One query per provider, shared by all of its models, reusing the API key you already saved.
 
 It ships 9 API balance presets (including a generic template, New API and Sub2API), 10 Token Plan quota presets, and a sandboxed custom-script mode for any other JSON endpoint.
 
@@ -17,7 +17,9 @@ It ships 9 API balance presets (including a generic template, New API and Sub2AP
 - **Three query modes**: API balance endpoint, Token Plan quota endpoint, custom script.
 - **Built-in presets**: DeepSeek, OpenRouter, StepFun, SiliconFlow (China / Global), generic template, New API, Sub2API, Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine.
 - **Dock line**: registered near the composer (under the card in DSH, above it in DS Bot's Bot mode), one line tall, never covering the target-mode hint, the editor or the slash menu; one entry per provider, hover for the full breakdown.
+- **Display position**: keep the line near the composer or move it to the left sidebar footer, where each metric is shown on its own row inside a card; collapse a card with its top-right button to show only the provider name and any alert, and the collapsed state is remembered locally.
 - **Optional display fields**: provider name, balance/quota values, 5-hour window, weekly window, monthly window and other plan windows, each toggled independently.
+- **Circular percentages**: switch sidebar cards to circular percentages. Percentage windows render directly as rings; unambiguous remaining/limit or balance/used amounts are converted into a remaining percentage, while amounts without a verifiable denominator stay in the detail rows.
 - **Auto refresh**: every 30 minutes by default, set to 0 to disable; request timeout defaults to 10 seconds.
 - **Try drafts before saving**: run a real query against the draft, then decide whether to save; the preview does not update the saved cache or history.
 - **Quota history and depletion estimates**: see trends by provider and metric; a linear estimate appears only when the source matches and enough consecutive declining samples exist.
@@ -35,11 +37,11 @@ The same card in the dark theme:
 The npm package is `dsh-api-limit`; install the current version:
 
 ```bash
-npm view dsh-api-limit version   # 1.4.0
-dsh plugin --profile <profile> add dsh-api-limit@1.4.0
+npm view dsh-api-limit version   # 1.5.0
+dsh plugin --profile <profile> add dsh-api-limit@1.5.0
 ```
 
-You can also type `dsh-api-limit` or `dsh-api-limit@1.4.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.4.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
+You can also type `dsh-api-limit` or `dsh-api-limit@1.5.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.5.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
 
 If the host asks for a restart after upgrading, restart DSH.
 
@@ -50,7 +52,7 @@ git clone https://github.com/2768651338/dsh-api-limit
 dsh plugin --profile <profile> add ./dsh-api-limit
 ```
 
-Requires DeepSeek Harness on desktop or web with a host version matching `>=0.3.0-rc.2 <0.4.0-0`, declared in `package.json` under `engines.dsh`. DS Bot's Bot mode needs a host that provides `conversation.input.dock` (available since 0.3.0-rc.2). The plugin registers the `settings.section`, `conversation.composer.dock` and `conversation.input.dock` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
+Requires DeepSeek Harness on desktop or web with a host version matching `>=0.3.0-rc.2 <0.4.0-0`, declared in `package.json` under `engines.dsh`. DS Bot's Bot mode needs a host that provides `conversation.input.dock` (available since 0.3.0-rc.2), and sidebar quota cards need the `sidebar.footer.action` slot. The plugin registers the `settings.section`, `conversation.composer.dock`, `conversation.input.dock` and `sidebar.footer.action` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
 
 ## Quick start
 
@@ -99,8 +101,12 @@ Any JSON endpoint can be parsed with a script, whose returned fields map to bala
 | History retention (days) | 30 | Keep snapshots for 1–365 days; at most 500 snapshots per provider. |
 | Visible fields | all | Which values the dock line shows. |
 | Hint when not configured | on | Shows "未开启余额查询" for providers without a query. |
+| Display position | near composer (auto) | May be changed to the left sidebar footer, where quotas appear in a card. |
+| Sidebar card style | detailed list | May be changed to circular percentages: convertible remaining quotas use rings with a centered percentage, and all other values stay in the detail rows. |
 
-Field toggles only affect the dock line; the hover breakdown stays complete. With every field off and an existing result, the line shows "暂无显示字段".
+Field toggles affect the quick quota display (both the dock line and sidebar cards, whether list or circular-percentage style); the hover breakdown stays complete. With every field off and an existing result, the display shows "暂无显示字段". A sidebar card can be collapsed with its top-right button to keep only the provider name and any alert; the collapsed state is remembered locally.
+
+Circular percentages first show percentage windows returned by the provider. For amounts in the same quota bucket, unit and scope, conversion requires an unambiguous match: remaining ÷ limit is preferred; otherwise (limit − used) ÷ limit or balance ÷ (balance + used) may be used. Duplicate, cross-unit, cross-scope or denominator-less amounts are never guessed and remain in the detail rows. Percentages are shown with at most two decimals; the ring fill is capped at one full circle.
 
 ### History, alerts and overview
 

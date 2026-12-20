@@ -88,11 +88,21 @@ function clamp(value, min, max, fallback) {
 
 const DISPLAY_FIELDS = ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'];
 const DEFAULT_DISPLAY = DISPLAY_FIELDS.slice();
+const DOCK_POSITIONS = ['auto', 'sidebar'];
+const CARD_STYLES = ['list', 'rings'];
 
 function normalizeDisplay(value) {
   const list = Array.isArray(value?.fields) ? value.fields : DEFAULT_DISPLAY;
   const chosen = new Set(list.filter(field => DISPLAY_FIELDS.includes(field)));
   return { fields: DISPLAY_FIELDS.filter(field => chosen.has(field)) };
+}
+
+function normalizeDockPosition(value) {
+  return DOCK_POSITIONS.includes(value) ? value : 'auto';
+}
+
+function normalizeCardStyle(value) {
+  return CARD_STYLES.includes(value) ? value : 'list';
 }
 
 function readSettings(config) {
@@ -103,6 +113,8 @@ function readSettings(config) {
     historyRetentionDays: clamp(config.historyRetentionDays, 1, 365, 30),
     showUnconfigured: config.showUnconfigured !== false,
     display: normalizeDisplay(config.display),
+    dockPosition: normalizeDockPosition(config.dockPosition),
+    cardStyle: normalizeCardStyle(config.cardStyle),
   };
 }
 
@@ -613,7 +625,9 @@ export function apply(ctx, config = {}) {
       const historyRetentionDays = clamp(input.historyRetentionDays, 1, 365, settings.historyRetentionDays);
       const display = input.display === undefined ? settings.display : normalizeDisplay(input.display);
       const showUnconfigured = input.showUnconfigured === undefined ? settings.showUnconfigured : input.showUnconfigured !== false;
-      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display }));
+      const dockPosition = input.dockPosition === undefined ? settings.dockPosition : normalizeDockPosition(input.dockPosition);
+      const cardStyle = input.cardStyle === undefined ? settings.cardStyle : normalizeCardStyle(input.cardStyle);
+      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display, dockPosition, cardStyle }));
       await pruneHistory();
       schedule();
       return { settings };

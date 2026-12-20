@@ -139,8 +139,30 @@ test('providers action returns token plan list, reusable credential names and de
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
     historyRetentionDays: 30,
     showUnconfigured: true,
+    dockPosition: 'auto',
+    cardStyle: 'list',
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
+});
+
+test('settings normalize and persist the sidebar display position', async () => {
+  const app = harness({ config: { dockPosition: 'invalid' } });
+  assert.equal((await app.call({ action: 'providers' })).body.settings.dockPosition, 'auto');
+  const saved = await app.call({ action: 'saveSettings', dockPosition: 'sidebar' });
+  assert.equal(saved.body.settings.dockPosition, 'sidebar');
+  assert.equal((await app.call({ action: 'providers' })).body.settings.dockPosition, 'sidebar');
+  assert.equal((await app.call({ action: 'saveSettings', dockPosition: 'unknown' })).body.settings.dockPosition, 'auto');
+});
+
+test('the sidebar card style defaults to list and persists only supported ring mode', async () => {
+  const app = harness({ config: { cardStyle: 'unknown' } });
+  assert.equal((await app.call({ action: 'providers' })).body.settings.cardStyle, 'list');
+  const saved = await app.call({ action: 'saveSettings', cardStyle: 'rings' });
+  assert.equal(saved.body.settings.cardStyle, 'rings');
+  assert.equal((await app.call({ action: 'providers' })).body.settings.cardStyle, 'rings');
+  const untouched = await app.call({ action: 'saveSettings', dockPosition: 'sidebar' });
+  assert.equal(untouched.body.settings.cardStyle, 'rings', 'saving another setting keeps the chosen card style');
+  assert.equal((await app.call({ action: 'saveSettings', cardStyle: 'unknown' })).body.settings.cardStyle, 'list');
 });
 
 test('providers marks which providers have balance queries enabled', async () => {
@@ -203,6 +225,8 @@ test('overview lists only configured providers and starts without cached values'
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
     historyRetentionDays: 30,
     showUnconfigured: true,
+    dockPosition: 'auto',
+    cardStyle: 'list',
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
 });
@@ -519,6 +543,8 @@ test('settings are clamped and persisted', async () => {
     enabled: true, timeoutSeconds: 60, intervalMinutes: 0,
     historyRetentionDays: 30,
     showUnconfigured: true,
+    dockPosition: 'auto',
+    cardStyle: 'list',
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
   const read = await app.call({ action: 'providers' });

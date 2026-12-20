@@ -42,7 +42,8 @@ async function load(services = {}, reactOverride) {
     slots: {
       inject(name, factory) {
         assert.ok([
-          'settings.section', 'conversation.composer.dock', 'conversation.input.dock',
+         'settings.section', 'conversation.composer.dock', 'conversation.input.dock',
+           'sidebar.footer.action',
         ].includes(name), name);
         factory();
       },
@@ -75,6 +76,9 @@ render('client registers both dock slots and keeps the quota line hidden until c
     assert.equal(view.description.order, 20, name);
     assert.equal(renderToStaticMarkup(react.createElement(view.component)), '', name);
   }
+  const sidebar = registered['sidebar.footer.action'];
+  assert.equal(sidebar.description.id, 'dsh-api-limit-sidebar');
+  assert.equal(sidebar.description.order, 100);
 });
 
 render('the dock host detector recognizes only the active DS Bot conversation style', async () => {
@@ -92,6 +96,16 @@ render('the dock host detector recognizes only the active DS Bot conversation st
   assert.equal(readInputDockHost({
     querySelector() { throw new Error('invalid selector'); },
   }), false);
+});
+
+render('sidebar position hides composer docks and exposes the sidebar component', async () => {
+  const { mod } = await load();
+  const { slotVisible, SidebarDock } = mod.__testing;
+  assert.equal(slotVisible('input', true, 'auto'), true);
+  assert.equal(slotVisible('composer', false, 'auto'), true);
+  assert.equal(slotVisible('input', true, 'sidebar'), false);
+  assert.equal(slotVisible('composer', false, 'sidebar'), false);
+  assert.equal(typeof SidebarDock, 'function');
 });
 
 render('only the input dock renders under DS Bot and only the composer dock otherwise', async () => {
@@ -183,7 +197,7 @@ render('client only requests the slots service', async () => {
 render('action colors stay readable in both themes without inheriting the near-white host brand', async () => {
   const { mod } = await load();
   const { styles, STYLE_VERSION } = mod.__testing;
-  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.4');
+  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.6');
   const action = cssToken(styles, 'action');
   const hover = cssToken(styles, 'action-hover');
   const active = cssToken(styles, 'action-active');
@@ -401,6 +415,272 @@ render('the dock chip drops the provider name and unselected values', async () =
     showName: false, values: [], placeholder: '暂无显示字段',
   });
   assert.deepEqual(chipView(item, undefined).showName, true, 'missing settings show everything');
+});
+
+render('sidebar cards allow names and values to wrap instead of truncating', async () => {
+  const { mod } = await load();
+  const { styles } = mod.__testing;
+  assert.ok(styles.includes('.dshal-sidebar-dock{display:grid;justify-items:stretch;gap:6px;width:100%;padding:2px 0;font-size:.84em;line-height:1.5}'));
+  assert.ok(styles.includes('.dshal-sidebar-dock .dshal-dock-card{position:relative;display:grid;gap:9px;width:100%;min-width:0;padding:11px 12px;'));
+  assert.ok(styles.includes('border-radius:12px;background:var(--dshal-s1);color:var(--dshal-text);font:inherit;text-align:left;'));
+  assert.ok(styles.includes('.dshal-sidebar-dock .dshal-dock-card:not([aria-disabled=true]):hover{background:var(--dshal-s2);border-color:'));
+  assert.ok(styles.includes('.dshal-dock-card-head .dshal-dock-name{flex:1 1 auto;font-size:.98em;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}'));
+  assert.ok(styles.includes('.dshal-dock-card-metric{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;min-width:0}'));
+  assert.ok(styles.includes('.dshal-dock-card-value{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;'));
+  assert.ok(styles.includes('.dshal-dock-card-empty{display:block;padding:10px 12px;'));
+  assert.ok(styles.includes('.dshal-dock-card-wrap{position:relative;min-width:0}'));
+  assert.ok(styles.includes('.dshal-dock-card-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;padding-right:28px}'));
+  assert.ok(styles.includes('.dshal-dock-card-toggle{position:absolute;z-index:1;top:5px;right:5px;'));
+  assert.ok(styles.includes('.dshal-dock-card-toggle::before{content:"";display:block;width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;'));
+  assert.ok(styles.includes('.dshal-dock-card-wrap[data-collapsed=true] .dshal-dock-card-toggle::before{transform:translateX(-1px) rotate(-45deg)}'));
+  assert.ok(styles.includes('.dshal-dock-card-rings{display:flex;flex-wrap:wrap;justify-content:space-around;gap:8px 2px;min-width:0}'));
+  assert.ok(styles.includes('.dshal-dock-ring{display:grid;justify-items:center;align-content:start;gap:4px;flex:1 1 58px;min-width:0;max-width:74px;text-align:center}'));
+  assert.ok(styles.includes('.dshal-dock-ring-visual{position:relative;display:inline-grid;place-items:center;width:56px;max-width:100%;aspect-ratio:1}'));
+  assert.ok(styles.includes('.dshal-dock-ring-number{position:absolute;inset:0;display:grid;place-items:center;font-size:.9em;font-weight:var(--dshal-wb);letter-spacing:-.03em;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}'));
+  assert.ok(styles.includes('.dshal-dock-ring-label{max-width:100%;color:var(--dshal-muted);font-size:.79em;line-height:1.35;overflow-wrap:anywhere}'));
+  assert.ok(styles.includes('.dshal-dock-card-metrics-supplement{padding:7px 8px;border-radius:9px;background:color-mix(in srgb,var(--dshal-text) 3%,transparent)}'));
+});
+
+render('collapsed cards persist locally and tolerate malformed or blocked storage', async () => {
+  const { mod } = await load();
+  const {
+    COLLAPSED_CARDS_KEY, parseCollapsedCards, readCollapsedCards, writeCollapsedCards, toggleCollapsedCard,
+  } = mod.__testing;
+  assert.deepEqual(parseCollapsedCards('{"a":true,"b":false,"c":"yes"}'), { a: true });
+  assert.deepEqual(parseCollapsedCards('not json'), {});
+  assert.deepEqual(parseCollapsedCards('["a"]'), {});
+  assert.deepEqual(parseCollapsedCards(null), {});
+  const store = new Map();
+  const scope = {
+    localStorage: {
+      getItem: key => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+    },
+  };
+  assert.deepEqual(readCollapsedCards(scope), {});
+  writeCollapsedCards({ a: true }, scope);
+  assert.equal(store.get(COLLAPSED_CARDS_KEY), '{"a":true}');
+  assert.deepEqual(readCollapsedCards(scope), { a: true });
+  const blocked = {
+    localStorage: {
+      getItem() { throw new Error('blocked'); },
+      setItem() { throw new Error('blocked'); },
+    },
+  };
+  assert.deepEqual(readCollapsedCards(blocked), {});
+  assert.doesNotThrow(() => writeCollapsedCards({ a: true }, blocked));
+  assert.deepEqual(toggleCollapsedCard({}, 'a'), { a: true });
+  assert.deepEqual(toggleCollapsedCard({ a: true }, 'a'), {});
+  assert.deepEqual(toggleCollapsedCard({ a: true }, 'b'), { a: true, b: true });
+});
+
+render('sidebar card metrics are bucketed by the display fields and keep their own labels and units', async () => {
+  const { mod } = await load();
+  const { cardMetrics, formatMetricValue } = mod.__testing;
+  const result = {
+    metrics: [
+      { key: 'planWindow', label: '剩余额度', value: 7.674305, unit: 'credit' },
+      { key: 'planWindow', label: '5 小时窗口', value: 99.07, unit: '%' },
+      { key: 'planWindow', label: '每周窗口', value: 75.05, unit: '%' },
+      { key: 'planWindow', label: '每月窗口', value: 10.52, unit: '%' },
+      { key: 'planWindow', label: '并发上限', value: 8 },
+      { key: 'remaining', scope: 'account', value: null, unit: 'USD' },
+    ],
+  };
+  assert.deepEqual(cardMetrics(result, ['name', 'balance', 'h5', 'weekly', 'monthly', 'other']), [
+    { bucket: 'balance', label: '剩余额度', value: '7.674305 credit' },
+    { bucket: 'h5', label: '5 小时窗口', value: '99.07%' },
+    { bucket: 'weekly', label: '每周窗口', value: '75.05%' },
+    { bucket: 'monthly', label: '每月窗口', value: '10.52%' },
+    { bucket: 'other', label: '并发上限', value: '8' },
+    { bucket: 'balance', label: '账户 · 剩余额度', value: '未设上限' },
+  ]);
+  assert.deepEqual(cardMetrics(result, ['h5', 'weekly']), [
+    { bucket: 'h5', label: '5 小时窗口', value: '99.07%' },
+    { bucket: 'weekly', label: '每周窗口', value: '75.05%' },
+  ]);
+  assert.deepEqual(cardMetrics({ metrics: [] }, undefined), []);
+  assert.deepEqual(cardMetrics(null, undefined), []);
+  assert.equal(formatMetricValue({ value: 12.3, unit: 'USD' }), '12.3 USD');
+  assert.equal(formatMetricValue({ value: 32, unit: '%' }), '32%');
+  assert.equal(formatMetricValue({ value: null, unit: '%' }), '未设上限');
+});
+
+render('ring cards show percentage metrics and keep amounts without a safe denominator as details', async () => {
+  const { mod } = await load();
+  const { cardRings } = mod.__testing;
+  const result = {
+    metrics: [
+      { key: 'planWindow', label: '剩余额度', value: 7.674305, unit: 'credit' },
+      { key: 'planWindow', label: '5 小时窗口', value: 99.07, unit: '%' },
+      { key: 'planWindow', label: '每周窗口', value: 75.05, unit: '%' },
+      { key: 'planWindow', label: '每月窗口', value: 10.52, unit: '%' },
+      { key: 'planWindow', label: '并发上限', value: 8 },
+      { key: 'remaining', scope: 'account', value: null, unit: 'USD' },
+    ],
+  };
+  assert.deepEqual(cardRings(result, ['name', 'balance', 'h5', 'weekly', 'monthly', 'other']), {
+    rings: [
+      { bucket: 'h5', label: '5 小时窗口', value: '99.07%', percent: 99.07 },
+      { bucket: 'weekly', label: '每周窗口', value: '75.05%', percent: 75.05 },
+      { bucket: 'monthly', label: '每月窗口', value: '10.52%', percent: 10.52 },
+    ],
+    rows: [
+      { bucket: 'balance', label: '剩余额度', value: '7.674305 credit' },
+      { bucket: 'other', label: '并发上限', value: '8' },
+      { bucket: 'balance', label: '账户 · 剩余额度', value: '未设上限' },
+    ],
+  });
+  assert.deepEqual(cardRings(result, ['h5', 'weekly']), {
+    rings: [
+      { bucket: 'h5', label: '5 小时窗口', value: '99.07%', percent: 99.07 },
+      { bucket: 'weekly', label: '每周窗口', value: '75.05%', percent: 75.05 },
+    ],
+    rows: [],
+  });
+  assert.deepEqual(cardRings(null, undefined), { rings: [], rows: [] });
+  assert.deepEqual(cardRings({ metrics: [] }, undefined), { rings: [], rows: [] });
+});
+
+render('ring cards derive remaining percentages only from unambiguous amount groups', async () => {
+  const { mod } = await load();
+  const { cardRings, cardMetrics } = mod.__testing;
+  const amount = (key, value, unit = 'USD', scope) => ({ key, value, unit, ...(scope ? { scope } : {}) });
+
+  assert.deepEqual(cardRings({ metrics: [
+    amount('remaining', 2.5), amount('used', 7.5), amount('limit', 10),
+    amount('granted_balance', 3), amount('limit', null, 'CNY'),
+  ] }, undefined), {
+    rings: [{ bucket: 'balance', label: '剩余额度', value: '25%', percent: 25 }],
+    rows: [
+      { bucket: 'balance', label: '赠送余额', value: '3 USD' },
+      { bucket: 'balance', label: '额度上限', value: '未设上限' },
+    ],
+  });
+  assert.deepEqual(cardRings({ metrics: [amount('used', 7.5), amount('limit', 10)] }, ['name', 'balance']), {
+    rings: [{ bucket: 'balance', label: '剩余额度', value: '25%', percent: 25 }],
+    rows: [],
+  });
+  assert.deepEqual(cardRings({ metrics: [
+    amount('used', 7.5, 'USD', 'key'), amount('limit', 10, 'USD', 'key'), amount('remaining', 2.5, 'USD', 'key'),
+    amount('effectiveRemaining', 3, 'USD'),
+  ] }, undefined), {
+    rings: [{ bucket: 'balance', label: '密钥 · 剩余额度', value: '25%', percent: 25 }],
+    rows: [{ bucket: 'balance', label: '实际可用额度', value: '3 USD' }],
+  });
+  assert.deepEqual(cardRings({ metrics: [
+    amount('balance', 8, 'USD', 'account'), amount('purchased', 10, 'USD', 'account'), amount('used', 2, 'USD', 'account'),
+  ] }, ['balance']), {
+    rings: [{ bucket: 'balance', label: '账户 · 余额', value: '80%', percent: 80 }],
+    rows: [],
+  });
+
+  const ambiguous = { metrics: [amount('remaining', 1), amount('remaining', 2), amount('limit', 10)] };
+  assert.deepEqual(cardRings(ambiguous, undefined), { rings: [], rows: cardMetrics(ambiguous, undefined) });
+  const noDenominator = { metrics: [amount('balance', 10), amount('used', 2, 'CNY')] };
+  assert.deepEqual(cardRings(noDenominator, undefined), { rings: [], rows: cardMetrics(noDenominator, undefined) });
+  const mixedScopes = { metrics: [amount('remaining', 2.5, 'USD', 'key'), amount('limit', 10, 'USD', 'account')] };
+  assert.deepEqual(cardRings(mixedScopes, undefined), { rings: [], rows: cardMetrics(mixedScopes, undefined) });
+});
+
+render('the sidebar slot renders a quota card while the composer keeps the chip', async () => {
+  const realReact = profileRequire('react');
+  const { renderToStaticMarkup } = profileRequire('react-dom/server');
+  const item = {
+    provider: 'commandcode',
+    name: 'Command Code',
+    result: {
+      metrics: [
+        { key: 'planWindow', label: '剩余额度', value: 7.674305, unit: 'credit' },
+        { key: 'planWindow', label: '5 小时窗口', value: 99.07, unit: '%' },
+        { key: 'planWindow', label: '每周窗口', value: 75.05, unit: '%' },
+        { key: 'planWindow', label: '每月窗口', value: 10.52, unit: '%' },
+      ],
+    },
+    triggeredAlerts: [],
+  };
+  function renderDock(
+    surface, dockPosition, collapsedCards,
+    fields = ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'], cardStyle = 'list',
+  ) {
+    let index = 0;
+    const values = [undefined, {
+      enabled: true,
+      settings: { dockPosition, cardStyle, display: { fields } },
+      items: [item],
+    }, '', false, '', true, 'dark', collapsedCards];
+    const fakeReact = {
+      ...realReact,
+      useState(initial) {
+        const value = values[index++];
+        return [value === undefined ? (typeof initial === 'function' ? initial() : initial) : value, () => {}];
+      },
+      useEffect() {},
+    };
+    return load({}, fakeReact).then(({ mod }) => renderToStaticMarkup(
+      realReact.createElement(surface === 'sidebar' ? mod.__testing.SidebarDock : mod.__testing.ComposerDock),
+    ));
+  }
+  const sidebar = await renderDock('sidebar', 'sidebar');
+  assert.match(sidebar, /class="dshal dshal-dock dshal-sidebar-dock"/);
+  assert.match(sidebar, /data-dshal-surface="sidebar"/);
+  assert.match(sidebar, /class="dshal-dock-card"/);
+  assert.match(sidebar, /class="dshal-dock-card-head"/);
+  assert.match(sidebar, /<button type="button" class="dshal-dock-card"/);
+  assert.match(sidebar, /class="dshal-dock-card-wrap" data-collapsed="false"/);
+  assert.match(sidebar, /class="dshal-dock-card-toggle" aria-expanded="true" aria-label="收起 Command Code 额度卡片"/);
+  assert.doesNotMatch(sidebar, /dshal-dock-card-refresh|↻/);
+  assert.match(sidebar, /Command Code/);
+  assert.match(sidebar, /剩余额度/);
+  assert.match(sidebar, /7\.674305 credit/);
+  assert.match(sidebar, /5 小时窗口/);
+  assert.match(sidebar, /99\.07%/);
+  assert.match(sidebar, /每周窗口/);
+  assert.match(sidebar, /75\.05%/);
+  assert.match(sidebar, /每月窗口/);
+  assert.match(sidebar, /10\.52%/);
+  assert.doesNotMatch(sidebar, /dshal-dock-chip/);
+  const chips = sidebar.match(/class="dshal-dock-card-metric"/g) ?? [];
+  assert.equal(chips.length, 4, 'each metric gets its own row');
+
+  const collapsed = await renderDock('sidebar', 'sidebar', { commandcode: true });
+  assert.match(collapsed, /class="dshal-dock-card-wrap" data-collapsed="true"/);
+  assert.match(collapsed, /<button type="button" class="dshal-dock-card"/);
+  assert.match(collapsed, /class="dshal-dock-card-toggle" aria-expanded="false" aria-label="展开 Command Code 额度卡片"/);
+  assert.match(collapsed, /<span class="dshal-dock-name">Command Code<\/span>/);
+  assert.doesNotMatch(collapsed, /class="dshal-dock-card-metrics"|class="dshal-dock-card-metric"|class="dshal-dock-card-label"|class="dshal-dock-card-value"|dshal-dock-chip/);
+  assert.match(collapsed, /aria-label="[^"]*Command Code[^"]*按回车或点击刷新额度。"/);
+
+  const collapsedUnnamed = await renderDock('sidebar', 'sidebar', { commandcode: true }, ['h5']);
+  assert.match(collapsedUnnamed, /<span class="dshal-dock-name">Command Code<\/span>/, 'a collapsed card still identifies its provider');
+  assert.doesNotMatch(collapsedUnnamed, /class="dshal-dock-card-metric"/);
+
+  const composer = await renderDock('composer', 'auto');
+  assert.match(composer, /class="dshal dshal-dock"/);
+  assert.match(composer, /class="dshal-dock-chip"/);
+  assert.doesNotMatch(composer, /dshal-dock-card/);
+
+  const rings = await renderDock('sidebar', 'sidebar', {}, undefined, 'rings');
+  assert.match(rings, /class="dshal-dock-card-rings"/);
+  assert.equal((rings.match(/class="dshal-dock-ring"/g) ?? []).length, 3, 'percentage metrics become individual rings');
+  assert.equal((rings.match(/class="dshal-dock-ring-value"/g) ?? []).length, 3, 'each non-zero percentage gets an arc');
+  assert.match(rings, /<span class="dshal-dock-ring-visual" aria-hidden="true"><svg[\s\S]*?<\/svg><span class="dshal-dock-ring-number">99\.07%<\/span><\/span>/);
+  assert.match(rings, /class="dshal-dock-ring-label">5 小时窗口</);
+  assert.match(rings, /class="dshal-dock-ring-number">75\.05%/);
+  assert.match(rings, /class="dshal-dock-ring-number">10\.52%/);
+  assert.match(rings, /class="dshal-dock-card-metrics dshal-dock-card-metrics-supplement"/);
+  assert.equal((rings.match(/class="dshal-dock-card-metric"/g) ?? []).length, 1, 'amount without a denominator stays in the detail rows');
+  assert.match(rings, /7\.674305 credit/);
+  assert.match(rings, /aria-label="[^"]*Command Code[^"]*5 小时窗口：99\.07 %[^"]*按回车或点击刷新额度。"/);
+
+  const collapsedRings = await renderDock('sidebar', 'sidebar', { commandcode: true }, undefined, 'rings');
+  assert.match(collapsedRings, /data-collapsed="true"/);
+  assert.match(collapsedRings, /class="dshal-dock-name">Command Code</);
+  assert.doesNotMatch(collapsedRings, /dshal-dock-ring|dshal-dock-card-metrics|dshal-dock-card-metric/);
+
+  const composerRings = await renderDock('composer', 'auto', undefined, undefined, 'rings');
+  assert.match(composerRings, /class="dshal-dock-chip"/);
+  assert.doesNotMatch(composerRings, /dshal-dock-ring|dshal-dock-card/);
 });
 
 render('the dock line only shows the model provider in use and explains a disabled one', async () => {

@@ -19,12 +19,14 @@ window.__ModuleLoader__.load({
     const fieldLabels = { name: '服务商 / 模型名称', balance: '余额与额度数值', h5: '5 小时窗口', weekly: '周窗口', monthly: '月窗口', other: '其他计划窗口' };
     const fieldOrder = ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'];
     const fieldShort = { h5: '5h', weekly: '周', monthly: '月' };
+    const dockPositions = { auto: '输入框附近（自动）', sidebar: '左侧边栏底部' };
+    const cardStyles = { list: '明细列表', rings: '圆圈百分比' };
     const pageTabs = [
       { id: 'overview', label: '多服务商用量总览' },
       { id: 'global', label: '全局设置' },
       { id: 'providers', label: '模型服务商' },
     ];
-    const packageVersion = '1.4.0'; // Keep in sync with package.json when releasing.
+    const packageVersion = '1.5.0'; // Keep in sync with package.json when releasing.
     const footerDictionaries = {
       'zh-CN': {
         support: '项目支持', star: '点个 Star ⭐', starAccessible: '点个 Star ⭐（在新标签页中打开）',
@@ -56,7 +58,7 @@ window.__ModuleLoader__.load({
     const DOCK_HOST_STYLE = 'style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]';
 
     const STYLE_ID = 'dsh-api-limit-style';
-    const STYLE_VERSION = 'dsh-api-limit@1.0.4';
+    const STYLE_VERSION = 'dsh-api-limit@1.0.6';
     const styles = `
 .dshal{--dshal-r:14px;--dshal-text:var(--dsw-alias-label-primary,currentColor);--dshal-muted:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 62%,transparent));--dshal-accent:var(--dsw-alias-brand-primary,#4f7cff);--dshal-action:#2563eb;--dshal-action-hover:#1d4ed8;--dshal-action-active:#1e40af;--dshal-on-action:#ffffff;--dshal-switch-off:#8e8e93;--dshal-focus:#2563eb;--dshal-ok:var(--dsw-alias-state-success-primary,#2f9e68);--dshal-warn:var(--dsw-alias-state-warn-primary,#b8860b);--dshal-err:var(--dsw-alias-state-error-primary,#cf4b4b);--dshal-idle:var(--dsw-alias-state-idle-primary,color-mix(in srgb,currentColor 45%,transparent));--dshal-s1:var(--dsw-alias-bg-layer-1,color-mix(in srgb,currentColor 4%,transparent));--dshal-s2:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 7%,transparent));--dshal-w:400;--dshal-wb:600;color:var(--dshal-text);font-weight:var(--dshal-w);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .dshal[data-scheme=dark]{--dshal-focus:#60a5fa;--dshal-w:360;--dshal-wb:560}
@@ -143,6 +145,7 @@ window.__ModuleLoader__.load({
 .dshal-footer a:hover{color:var(--dshal-text);text-decoration:underline;text-underline-offset:2px}
 .dshal-footer-version{margin-left:auto;color:var(--dshal-muted);white-space:nowrap}
 .dshal-dock{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%;font-size:.74em;line-height:1.5;color:var(--dshal-muted)}
+.dshal-sidebar-dock{display:grid;justify-items:stretch;gap:6px;width:100%;padding:2px 0;font-size:.84em;line-height:1.5}
 .dshal-slot{display:flex;justify-content:center;box-sizing:border-box;width:100%;max-width:calc(var(--dsh-composer-card-max-width,912px) + var(--dsh-composer-side-clearance,16px) + var(--dsh-composer-side-clearance,16px));margin:0 auto;padding:0 var(--dsh-composer-side-clearance,16px)}
 .dshal-slot>.dshal-dock{justify-content:center;min-width:0;max-width:100%}
 html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-dock[data-dshal-surface=composer],html:not(:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"])) .dshal-slot[data-dshal-slot=input]{display:none!important}
@@ -160,6 +163,32 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 .dshal-dock-alert{color:var(--dshal-warn);font-weight:var(--dshal-wb);white-space:nowrap}
 .dshal-dock-busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:inherit;background:color-mix(in srgb,var(--dshal-s1) 82%,transparent);pointer-events:none}
 .dshal-dock-spinner{width:12px;height:12px;border:2px solid color-mix(in srgb,var(--dshal-action) 30%,transparent);border-top-color:var(--dshal-action);border-radius:50%;animation:dshal-spin .7s linear infinite}
+.dshal-dock-card-wrap{position:relative;min-width:0}
+.dshal-sidebar-dock .dshal-dock-card{position:relative;display:grid;gap:9px;width:100%;min-width:0;padding:11px 12px;border:1px solid color-mix(in srgb,var(--dshal-text) 10%,transparent);border-radius:12px;background:var(--dshal-s1);color:var(--dshal-text);font:inherit;text-align:left;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .12s ease}
+.dshal-sidebar-dock .dshal-dock-card:not([aria-disabled=true]):hover{background:var(--dshal-s2);border-color:color-mix(in srgb,var(--dshal-text) 18%,transparent)}
+.dshal-sidebar-dock .dshal-dock-card:not([aria-disabled=true]):active{transform:scale(.99)}
+.dshal-sidebar-dock .dshal-dock-card[aria-busy=true],.dshal-sidebar-dock .dshal-dock-card[aria-disabled=true]{cursor:progress}
+.dshal-dock-card-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;padding-right:28px}
+.dshal-dock-card-head .dshal-dock-name{flex:1 1 auto;font-size:.98em;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.dshal-dock-card-toggle{position:absolute;z-index:1;top:5px;right:5px;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dshal-muted);cursor:pointer;transition:background .16s ease,color .16s ease,transform .12s ease}
+.dshal-dock-card-toggle::before{content:"";display:block;width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .16s ease}
+.dshal-dock-card-toggle:hover{background:color-mix(in srgb,var(--dshal-text) 8%,transparent);color:var(--dshal-text)}
+.dshal-dock-card-toggle:active{transform:scale(.94)}
+.dshal-dock-card-wrap[data-collapsed=true] .dshal-dock-card-toggle::before{transform:translateX(-1px) rotate(-45deg)}
+.dshal-dock-card-metrics{display:grid;gap:5px;min-width:0}
+.dshal-dock-card-metric{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;min-width:0}
+.dshal-dock-card-label{flex:0 1 auto;min-width:0;color:var(--dshal-muted);font-size:.86em;overflow-wrap:anywhere}
+.dshal-dock-card-value{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;color:var(--dshal-text);font-weight:var(--dshal-wb);text-align:right;overflow-wrap:anywhere}
+.dshal-dock-card-empty{display:block;padding:10px 12px;border:1px dashed color-mix(in srgb,var(--dshal-text) 14%,transparent);border-radius:12px;font-style:normal}
+.dshal-dock-card-rings{display:flex;flex-wrap:wrap;justify-content:space-around;gap:8px 2px;min-width:0}
+.dshal-dock-ring{display:grid;justify-items:center;align-content:start;gap:4px;flex:1 1 58px;min-width:0;max-width:74px;text-align:center}
+.dshal-dock-ring-visual{position:relative;display:inline-grid;place-items:center;width:56px;max-width:100%;aspect-ratio:1}
+.dshal-dock-ring-visual svg{position:absolute;inset:0;display:block;width:100%;height:100%}
+.dshal-dock-ring-track{stroke:color-mix(in srgb,var(--dshal-text) 10%,transparent)}
+.dshal-dock-ring-value{stroke:var(--dshal-accent);stroke-linecap:round;transition:stroke-dasharray .24s ease}
+.dshal-dock-ring-number{position:absolute;inset:0;display:grid;place-items:center;font-size:.9em;font-weight:var(--dshal-wb);letter-spacing:-.03em;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dshal-dock-ring-label{max-width:100%;color:var(--dshal-muted);font-size:.79em;line-height:1.35;overflow-wrap:anywhere}
+.dshal-dock-card-metrics-supplement{padding:7px 8px;border-radius:9px;background:color-mix(in srgb,var(--dshal-text) 3%,transparent)}
 @keyframes dshal-spin{to{transform:rotate(360deg)}}
 .dshal-fieldset{display:grid;gap:14px;border:0;padding:0;margin:0;min-width:0}
 .dshal-fieldset:disabled{opacity:.66}
@@ -210,6 +239,43 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       } catch {
         return 'light';
       }
+    }
+
+    const COLLAPSED_CARDS_KEY = 'dsh-api-limit:collapsed-cards';
+
+    function parseCollapsedCards(raw) {
+      try {
+        const value = JSON.parse(raw || '{}');
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+        const collapsed = {};
+        for (const provider of Object.keys(value)) {
+          if (value[provider] === true) collapsed[provider] = true;
+        }
+        return collapsed;
+      } catch {
+        return {};
+      }
+    }
+
+    function readCollapsedCards(scope = typeof window === 'undefined' ? null : window) {
+      try {
+        return parseCollapsedCards(scope?.localStorage?.getItem(COLLAPSED_CARDS_KEY));
+      } catch {
+        return {};
+      }
+    }
+
+    function writeCollapsedCards(collapsed, scope = typeof window === 'undefined' ? null : window) {
+      try {
+        scope?.localStorage?.setItem(COLLAPSED_CARDS_KEY, JSON.stringify(collapsed));
+      } catch {}
+    }
+
+    function toggleCollapsedCard(collapsed, provider) {
+      const next = { ...collapsed };
+      if (next[provider]) delete next[provider];
+      else next[provider] = true;
+      return next;
     }
 
     function useScheme() {
@@ -283,7 +349,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       return useSyncExternalStore(subscribeDockHost, () => readInputDockHost(), () => false);
     }
 
-    function slotVisible(surface, inputHost) {
+    function slotVisible(surface, inputHost, dockPosition = 'auto') {
+      if (dockPosition === 'sidebar') return false;
       return surface === 'input' ? Boolean(inputHost) : !inputHost;
     }
 
@@ -352,13 +419,14 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       return data;
     }
 
-    function field(label, value, change, options, extra) {
+    function field(label, value, change, options, extra, hint) {
       const props = { value, onChange: event => change(event.target.value), className: 'dshal-input', ...extra };
       return h('label', { key: label, className: 'dshal-field' },
         h('span', { className: 'dshal-label' }, label),
         options
           ? h('select', props, Object.entries(options).map(([key, text]) => h('option', { key, value: key }, text)))
-          : h('input', { ...props, type: props.type ?? 'text', autoComplete: 'off' }));
+          : h('input', { ...props, type: props.type ?? 'text', autoComplete: 'off' }),
+        hint && h('span', { className: 'dshal-sub' }, hint));
     }
 
     function chips(items, active, onPick) {
@@ -396,6 +464,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             historyRetentionDays: state.historyRetentionDays,
             showUnconfigured: state.showUnconfigured !== false,
             display: state.display ?? { fields: fieldOrder },
+            dockPosition: state.dockPosition ?? 'auto',
+            cardStyle: state.cardStyle ?? 'list',
           });
           setState(data.settings);
           onSettings(data.settings);
@@ -431,7 +501,12 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
               key: id, type: 'button', className: 'dshal-tab', 'aria-pressed': shown.includes(id),
               onClick: () => setDisplay(id, !shown.includes(id)),
             }, fieldLabels[id]))),
-          h('p', { className: 'dshal-sub' }, '默认全部显示；只影响输入框附近那一行，悬停明细始终完整。')),
+          h('p', { className: 'dshal-sub' }, '默认全部显示；影响输入框单行与侧边栏卡片，悬停明细始终完整。')),
+        field('额度显示位置', state.dockPosition ?? 'auto', set('dockPosition'), dockPositions),
+        field('侧边栏卡片形式', state.cardStyle ?? 'list', set('cardStyle'), cardStyles, null,
+          state.dockPosition === 'sidebar'
+            ? '可换算的剩余额度以圆环展示，其余数值仍按明细列出。'
+            : '选择「左侧边栏底部」后生效；可换算的剩余额度以圆环展示，其余数值仍按明细列出。'),
         h('div', { className: 'dshal-switchrow' },
           h('div', null,
             h('strong', null, '未开启时给出提示'),
@@ -812,6 +887,107 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       return parts;
     }
 
+    function formatMetricValue(metric) {
+      if (metric.value === null) return '未设上限';
+      if (!metric.unit) return `${metric.value}`;
+      return metric.unit === '%' ? `${metric.value}%` : `${metric.value} ${metric.unit}`;
+    }
+
+    function metricLabel(metric) {
+      const scope = metric.scope === 'account' ? '账户 · ' : metric.scope === 'key' ? '密钥 · ' : '';
+      return metric.label ?? `${scope}${labels[metric.key] ?? metric.key}`;
+    }
+
+    function cardMetrics(result, fields) {
+      if (!result || !Array.isArray(result.metrics)) return [];
+      const allowed = new Set(Array.isArray(fields) ? fields : fieldOrder);
+      const entries = [];
+      for (const metric of result.metrics) {
+        const bucket = bucketOf(metric);
+        if (!allowed.has(bucket)) continue;
+        entries.push({
+          bucket,
+          label: metricLabel(metric),
+          value: formatMetricValue(metric),
+        });
+      }
+      return entries;
+    }
+
+    function cardRings(result, fields) {
+      if (!result || !Array.isArray(result.metrics)) return { rings: [], rows: [] };
+      const allowed = new Set(Array.isArray(fields) ? fields : fieldOrder);
+      const rings = [];
+      const pending = [];
+      result.metrics.forEach((metric, order) => {
+        const bucket = bucketOf(metric);
+        if (!allowed.has(bucket)) return;
+        const label = metricLabel(metric);
+        const value = formatMetricValue(metric);
+        if (metric.unit === '%' && Number.isFinite(metric.value)) {
+          rings.push({
+            order, bucket, label, value: `${Number(metric.value.toFixed(2))}%`,
+            percent: Math.max(0, Math.min(100, metric.value)),
+          });
+          return;
+        }
+        pending.push({ metric, bucket, label, value, order });
+      });
+      const groups = new Map();
+      for (const entry of pending) {
+        const { metric } = entry;
+        if (typeof metric.value !== 'number' || !Number.isFinite(metric.value) || !metric.unit || metric.unit === '%') continue;
+        const key = `${entry.bucket}\u0000${metric.unit}\u0000${metric.scope ?? ''}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(entry);
+      }
+      const consumed = new Set();
+      for (const group of groups.values()) {
+        const match = key => {
+          const found = group.filter(entry => entry.metric.key === key);
+          return found.length === 1 ? found[0] : null;
+        };
+        const remaining = match('remaining');
+        const limit = match('limit');
+        const used = match('used');
+        const balance = match('balance');
+        const purchased = match('purchased');
+        let participants = [];
+        let percent = null;
+        let label = '';
+        let order = Infinity;
+        if (remaining && limit && limit.metric.value > 0) {
+          participants = [remaining, limit, ...(used ? [used] : [])];
+          percent = remaining.metric.value / limit.metric.value * 100;
+          label = remaining.label;
+          order = remaining.order;
+        } else if (used && limit && limit.metric.value > 0) {
+          participants = [used, limit];
+          percent = (limit.metric.value - used.metric.value) / limit.metric.value * 100;
+          label = metricLabel({ key: 'remaining', scope: used.metric.scope });
+          order = Math.min(used.order, limit.order);
+        } else if (balance && used && balance.metric.value + used.metric.value > 0) {
+          participants = [balance, used, ...(purchased ? [purchased] : [])];
+          percent = balance.metric.value / (balance.metric.value + used.metric.value) * 100;
+          label = balance.label;
+          order = Math.min(balance.order, used.order);
+        }
+        if (percent !== null && Number.isFinite(percent)) {
+          participants.forEach(entry => consumed.add(entry));
+          rings.push({
+            order, bucket: participants[0].bucket, label,
+            value: `${Number(percent.toFixed(2))}%`,
+            percent: Math.max(0, Math.min(100, percent)),
+          });
+        }
+      }
+      rings.sort((left, right) => left.order - right.order);
+      return {
+        rings: rings.map(({ bucket, label, value, percent }) => ({ bucket, label, value, percent })),
+        rows: pending.filter(entry => !consumed.has(entry)).map(({ bucket, label, value }) => ({ bucket, label, value })),
+      };
+    }
+
     function detail(result) {
       if (!result) return '尚未查询。';
       const lines = result.metrics.map(item => `${item.label ?? labels[item.key] ?? item.key}：${item.value === null ? '未设上限' : `${item.value}${item.unit ? ` ${item.unit}` : ''}`}`);
@@ -903,6 +1079,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const [active, setActive] = useState('');
       const [unknownService, setUnknownService] = useState(false);
       const scheme = useScheme();
+      const [collapsedCards, setCollapsedCards] = useState(() => readCollapsedCards());
+      useEffect(() => {
+        if (props?.surface === 'sidebar') writeCollapsedCards(collapsedCards);
+      }, [collapsedCards, props?.surface]);
       ensureStyles();
       useEffect(() => {
         if (props?.sessionId) { setSessionId(props.sessionId); return () => {}; }
@@ -967,6 +1147,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         };
       }, []);
       if (!state?.enabled) return null;
+      if (state.settings?.dockPosition === 'sidebar' && props?.surface !== 'sidebar') return null;
+      if (state.settings?.dockPosition !== 'sidebar' && props?.surface === 'sidebar') return null;
       const items = state.items ?? [];
       const entries = dockEntries({
         active, unknownService, items, showUnconfigured: state.settings?.showUnconfigured !== false,
@@ -995,26 +1177,90 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           window.dispatchEvent(new CustomEvent('dsh-api-limit:usage'));
         }
       }
+      const sidebar = props?.surface === 'sidebar';
+      const surface = props?.surface === 'input' ? 'input' : sidebar ? 'sidebar' : 'composer';
+      const fields = state.settings?.display?.fields;
+      const cardStyle = state.settings?.cardStyle === 'rings' ? 'rings' : 'list';
       return h('div', {
-        className: 'dshal dshal-dock', 'data-scheme': scheme,
-        'data-dshal-surface': props?.surface === 'input' ? 'input' : 'composer', role: 'group',
+        className: `dshal dshal-dock${sidebar ? ' dshal-sidebar-dock' : ''}`, 'data-scheme': scheme,
+        'data-dshal-surface': surface, role: 'group',
         'aria-label': '模型 API 额度快捷查看', 'aria-busy': busy,
       },
         entries.map(entry => {
-          if (entry.kind === 'hint') return h('span', { key: 'hint', className: 'dshal-dock-hint' }, '未开启余额查询');
-          const { showName, values, placeholder } = chipView(entry.item, state.settings?.display?.fields);
+          if (entry.kind === 'hint') {
+            return h('span', {
+              key: 'hint', className: `dshal-dock-hint${sidebar ? ' dshal-dock-card-empty' : ''}`,
+            }, '未开启余额查询');
+          }
+          const alerts = alertText(entry.item.triggeredAlerts);
+          const title = `${detail(entry.item.result)}${alerts ? ` · 额度预警：${alerts}` : ''}`;
+          const action = () => { if (!busy) void refreshOne(entry.item.provider); };
+          if (sidebar) {
+            const { showName, placeholder } = chipView(entry.item, fields);
+            const card = cardStyle === 'rings'
+              ? cardRings(entry.item.result, fields)
+              : { rings: [], rows: cardMetrics(entry.item.result, fields) };
+            const collapsed = Boolean(collapsedCards[entry.item.provider]);
+            return h('div', {
+              key: entry.item.provider, className: 'dshal-dock-card-wrap',
+              'data-collapsed': collapsed ? 'true' : 'false',
+            },
+              h('button', {
+                type: 'button', className: 'dshal-dock-card', title,
+                'aria-label': dockLabel(entry.item, fields, busy),
+                'aria-busy': busy ? 'true' : undefined,
+                'aria-disabled': busy ? 'true' : undefined,
+                onClick: action,
+              },
+                h('span', { className: 'dshal-dock-card-head' },
+                  (showName || collapsed) && h('span', { className: 'dshal-dock-name' }, entry.item.name),
+                  alerts && h('span', { className: 'dshal-dock-alert', 'aria-hidden': 'true' }, '⚠ 额度预警')),
+                !collapsed && card.rings.length > 0 && h('span', { className: 'dshal-dock-card-rings' },
+                  card.rings.map((ring, index) => h('span', {
+                    key: `${entry.item.provider}-ring-${index}`, className: 'dshal-dock-ring',
+                  },
+                    h('span', { className: 'dshal-dock-ring-visual', 'aria-hidden': 'true' },
+                      h('svg', { viewBox: '0 0 44 44', focusable: 'false' },
+                        h('circle', {
+                          className: 'dshal-dock-ring-track', cx: 22, cy: 22, r: 18, fill: 'none', strokeWidth: 4,
+                        }),
+                        ring.percent > 0 && h('circle', {
+                          className: 'dshal-dock-ring-value', cx: 22, cy: 22, r: 18, fill: 'none', strokeWidth: 4,
+                          pathLength: 100, strokeDasharray: `${ring.percent} 100`, transform: 'rotate(-90 22 22)',
+                        })),
+                      h('span', { className: 'dshal-dock-ring-number' }, ring.value)),
+                    h('span', { className: 'dshal-dock-ring-label' }, ring.label)))),
+                !collapsed && card.rows.length > 0 && h('span', {
+                  className: `dshal-dock-card-metrics${card.rings.length > 0 ? ' dshal-dock-card-metrics-supplement' : ''}`,
+                },
+                  card.rows.map((metric, index) => h('span', {
+                    key: `${entry.item.provider}-${metric.bucket}-${index}`, className: 'dshal-dock-card-metric',
+                  },
+                    h('span', { className: 'dshal-dock-card-label' }, metric.label),
+                    h('span', { className: 'dshal-dock-card-value' }, metric.value)))),
+                !collapsed && card.rings.length === 0 && card.rows.length === 0 && placeholder && h('span', { className: 'dshal-dock-hint' }, placeholder),
+                busy && h('span', { className: 'dshal-dock-busy', 'aria-hidden': 'true' },
+                  h('span', { className: 'dshal-dock-spinner' }))),
+              h('button', {
+                type: 'button', className: 'dshal-dock-card-toggle',
+                'aria-expanded': collapsed ? 'false' : 'true',
+                'aria-label': `${collapsed ? '展开' : '收起'} ${entry.item.name} 额度卡片`,
+                title: collapsed ? '展开额度卡片' : '收起额度卡片',
+                onClick: () => setCollapsedCards(current => toggleCollapsedCard(current, entry.item.provider)),
+              }));
+          }
+          const { showName, values, placeholder } = chipView(entry.item, fields);
           return h('button', {
-            key: entry.item.provider, type: 'button', className: 'dshal-dock-chip',
-            title: `${detail(entry.item.result)}${alertText(entry.item.triggeredAlerts) ? ` · 额度预警：${alertText(entry.item.triggeredAlerts)}` : ''}`,
-            'aria-label': dockLabel(entry.item, state.settings?.display?.fields, busy),
+            key: entry.item.provider, type: 'button', className: 'dshal-dock-chip', title,
+            'aria-label': dockLabel(entry.item, fields, busy),
             'aria-busy': busy ? 'true' : undefined,
             'aria-disabled': busy ? 'true' : undefined,
-            onClick: () => { if (!busy) void refreshOne(entry.item.provider); },
+            onClick: action,
           },
             showName && h('span', { className: 'dshal-dock-name' }, entry.item.name),
             values.map((part, index) =>
               h('span', { key: `${entry.item.provider}-${index}`, className: 'dshal-dock-metric' }, part)),
-            alertText(entry.item.triggeredAlerts) && h('span', { className: 'dshal-dock-alert', 'aria-hidden': 'true' }, '⚠ 额度预警'),
+            alerts && h('span', { className: 'dshal-dock-alert', 'aria-hidden': 'true' }, '⚠ 额度预警'),
             placeholder && h('span', { className: 'dshal-dock-hint' }, placeholder),
             busy && h('span', { className: 'dshal-dock-busy', 'aria-hidden': 'true' },
               h('span', { className: 'dshal-dock-spinner' })));
@@ -1036,6 +1282,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 
     function ComposerDock(props) {
       return h(QuotaDock, { ...props, surface: 'composer' });
+    }
+
+    function SidebarDock(props) {
+      return h(Composer, { ...props, surface: 'sidebar' });
     }
 
     function Config() {
@@ -1156,9 +1406,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
     return {
       inject: ['slots'],
       __testing: {
-        Route, ScriptFields, HistoryPanel, Overview, barText, chipView, visibleValues, bucketOf, fieldOrder, dockEntries, routeSummary,
+        Route, ScriptFields, HistoryPanel, Overview, barText, chipView, cardMetrics, cardRings, formatMetricValue, visibleValues, bucketOf, fieldOrder, dockEntries, routeSummary,
+        COLLAPSED_CARDS_KEY, parseCollapsedCards, readCollapsedCards, writeCollapsedCards, toggleCollapsedCard,
         dockLabel, styles, STYLE_VERSION, ensureStyles,
-        readCurrentSessionId, readInputDockHost, subscribeDockHost, slotVisible, QuotaDock, InputDock, ComposerDock,
+        readCurrentSessionId, readInputDockHost, subscribeDockHost, slotVisible, QuotaDock, InputDock, ComposerDock, SidebarDock,
       },
       apply(ctx) {
         pluginContext = ctx;
@@ -1181,6 +1432,9 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
           name: 'conversation.input.dock', id: 'dsh-api-limit-quick', order: 20,
         }, InputDock));
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action', id: 'dsh-api-limit-sidebar', order: 100,
+        }, SidebarDock));
       },
     };
   },

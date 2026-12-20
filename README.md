@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-api-limit)](https://www.npmjs.com/package/dsh-api-limit) ![downloads](https://img.shields.io/npm/dm/dsh-api-limit) ![license](https://img.shields.io/npm/l/dsh-api-limit)
 
-给 DeepSeek Harness 的每一个模型服务商配置专属的余额 / 额度查询接口，把结果显示在对话输入框附近的一行里。同一个服务商下的所有模型共用一份查询配置，密钥默认复用你已经在设置里保存的那一个。
+给 DeepSeek Harness 的每一个模型服务商配置专属的余额 / 额度查询接口，默认把结果显示在对话输入框附近的一行里，也可以放到左侧边栏底部。同一个服务商下的所有模型共用一份查询配置，密钥默认复用你已经在设置里保存的那一个。
 
 内置 9 个 API 余额预设（含通用模板、New API、Sub2API）、10 个 Token Plan 额度预设，也可以写一段沙箱脚本自己解析任意接口。
 
@@ -18,6 +18,7 @@
 - **内置预设**：DeepSeek、OpenRouter、阶跃星辰、硅基流动（中国站 / 国际站）、通用模板、New API、Sub2API、Kimi For Coding、智谱 GLM、智谱 GLM 团队版、MiniMax、ZenMux、OpenCode Go、Command Code、Ollama Cloud、小米 MiMo Token Plan、火山方舟。
 - **额度行**：注册在输入框卡片下方，只占一行，不遮挡目标模式提示、编辑器或斜杠菜单；按服务商逐项显示，悬停可看完整明细。
 - **可选显示字段**：服务商名称、余额与额度数值、5 小时窗口、周窗口、月窗口、其他计划窗口，可分别开关。
+- **圆圈百分比**：侧边栏卡片可切换为圆圈百分比形式；计划窗口返回的百分比直接显示为圆环，明确的剩余/上限或余额/已用数据换算为剩余百分比，无法确认分母的数值仍按明细展示，不猜测额度比例。
 - **自动刷新**：默认 30 分钟查询一次，可设为 0 关闭；超时时间默认 10 秒。
 - **保存前试运行**：对草稿配置发起真实查询，先看返回值再决定是否保存；试运行不更新正式缓存与历史。
 - **额度历史与耗尽估算**：总览按服务商和指标展示历史趋势；只有来源一致且有足够的连续下降样本时才给出线性估算。
@@ -35,11 +36,11 @@
 npm 包名为 `dsh-api-limit`，安装当前版本：
 
 ```bash
-npm view dsh-api-limit version   # 1.4.0
-dsh plugin --profile <profile> add dsh-api-limit@1.4.0
+npm view dsh-api-limit version   # 1.5.0
+dsh plugin --profile <profile> add dsh-api-limit@1.5.0
 ```
 
-也可以在 DSH 的插件管理器里输入 `dsh-api-limit` 或 `dsh-api-limit@1.4.0` 安装。不使用命令行时，从 [GitHub Release](https://github.com/2768651338/dsh-api-limit/releases/latest) 下载 `dsh-api-limit-1.4.0.tgz`，在插件管理器里选择本地包安装。
+也可以在 DSH 的插件管理器里输入 `dsh-api-limit` 或 `dsh-api-limit@1.5.0` 安装。不使用命令行时，从 [GitHub Release](https://github.com/2768651338/dsh-api-limit/releases/latest) 下载 `dsh-api-limit-1.5.0.tgz`，在插件管理器里选择本地包安装。
 
 升级后如果宿主提示需要重启，重启 DSH 即可。
 
@@ -50,7 +51,7 @@ git clone https://github.com/2768651338/dsh-api-limit
 dsh plugin --profile <profile> add ./dsh-api-limit
 ```
 
-要求：DeepSeek Harness 桌面端或 Web 端，宿主版本范围为 `>=0.3.0-rc.2 <0.4.0-0`（已在 `package.json` 的 `engines.dsh` 中声明）。DS Bot 的 Bot 模式需要宿主提供 `conversation.input.dock`（0.3.0-rc.2 起）。插件注册 `settings.section`、`conversation.composer.dock` 与 `conversation.input.dock` 插槽，并读取宿主的 `settings`、`credentials`、`modelDirectories`、`llm` 服务。
+要求：DeepSeek Harness 桌面端或 Web 端，宿主版本范围为 `>=0.3.0-rc.2 <0.4.0-0`（已在 `package.json` 的 `engines.dsh` 中声明）。DS Bot 的 Bot 模式需要宿主提供 `conversation.input.dock`（0.3.0-rc.2 起）；侧边栏额度卡片需要宿主提供 `sidebar.footer.action` 插槽。插件注册 `settings.section`、`conversation.composer.dock`、`conversation.input.dock` 与 `sidebar.footer.action` 插槽，并读取宿主的 `settings`、`credentials`、`modelDirectories`、`llm` 服务。
 
 ## 快速开始
 
@@ -99,8 +100,12 @@ Kimi For Coding、智谱 GLM、智谱 GLM 团队版、MiniMax、ZenMux、OpenCod
 | 历史保留天数 | 30 | 保留额度快照 1–365 天；每个服务商最多保留 500 个快照。 |
 | 在外显示的字段 | 全部 | 决定额度行显示哪些内容。 |
 | 未开启时给出提示 | 开 | 服务商没配置查询时，额度行显示「未开启余额查询」。 |
+| 额度显示位置 | 输入框附近（自动） | 可改为左侧边栏底部；卡片默认逐行显示各项额度。 |
+| 侧边栏卡片形式 | 明细列表 | 可改为「圆圈百分比」：可换算的剩余额度用圆环和居中百分比显示，其余数值仍按明细列出。 |
 
-字段开关只影响输入框附近那一行，悬停明细始终完整；全部取消勾选且已有结果时，这一行显示「暂无显示字段」。
+字段开关只影响快捷额度展示（输入框附近的单行与侧边栏卡片，包括明细列表和圆圈百分比两种形式），悬停明细始终完整；全部取消勾选且已有结果时显示「暂无显示字段」。侧边栏卡片右上角的折叠按钮可以收起或展开卡片，收起后只保留服务商名称和预警（如有）；折叠状态保存在本机浏览器，刷新或重启后保留。
+
+圆圈百分比优先直接展示服务商返回的百分比窗口。对于同一额度分类、单位和作用域的金额，只有对应数值唯一时才换算：优先用「剩余额度 ÷ 上限」，没有唯一剩余值时用「（上限 − 已用）÷ 上限」或「余额 ÷（余额 + 已用）」。重复项、跨单位或跨作用域、缺少分母的数值不换算，继续列在圆环下方的明细行里。百分比最多保留两位小数；圆环的填充最多一圈。
 
 ### 历史、预警与总览
 
