@@ -6,7 +6,7 @@
 
 Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line near the composer or at the bottom of the left sidebar. One query per provider, shared by all of its models, reusing the API key you already saved.
 
-It ships 9 API balance presets (including a generic template, New API and Sub2API), 10 Token Plan quota presets, and a sandboxed custom-script mode for any other JSON endpoint.
+It ships 9 API balance presets (including a generic template, New API and Sub2API), 11 Token Plan quota presets, and a sandboxed custom-script mode for any other JSON endpoint.
 
 ![Settings page](assets/settings-light.png)
 
@@ -15,7 +15,7 @@ It ships 9 API balance presets (including a generic template, New API and Sub2AP
 - **Configure per provider, not per model**: every model under a provider shares one query configuration, so you never fill it in twice.
 - **Reuse existing credentials by default**: the plugin reads the provider's saved API key from DSH's credential store; an independent plugin credential is written only when you tick "use a new key".
 - **Three query modes**: API balance endpoint, Token Plan quota endpoint, custom script.
-- **Built-in presets**: DeepSeek, OpenRouter, StepFun, SiliconFlow (China / Global), generic template, New API, Sub2API, Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine.
+- **Built-in presets**: DeepSeek, OpenRouter, StepFun, SiliconFlow (China / Global), generic template, New API, Sub2API, Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine, OpenDesign.
 - **Dock line**: registered near the composer (under the card in DSH, above it in DS Bot's Bot mode), one line tall, never covering the target-mode hint, the editor or the slash menu; one entry per provider, hover for the full breakdown.
 - **Display position**: keep the line near the composer or move it to the left sidebar footer, where each metric is shown on its own row inside a card; collapse a card with its top-right button to show only the provider name and any alert, and the collapsed state is remembered locally.
 - **Optional display fields**: provider name, balance/quota values, 5-hour window, weekly window, monthly window and other plan windows, each toggled independently.
@@ -24,6 +24,7 @@ It ships 9 API balance presets (including a generic template, New API and Sub2AP
 - **Try drafts before saving**: run a real query against the draft, then decide whether to save; the preview does not update the saved cache or history.
 - **Quota history and depletion estimates**: see trends by provider and metric; a linear estimate appears only when the source matches and enough consecutive declining samples exist.
 - **Threshold alerts and a multi-provider overview**: set balance or plan-percentage thresholds and see alerts in Settings and the active provider's dock row. Values with different units stay separate.
+- **Searchable usage overview and provider catalog**: filter both the overview and the provider page by name, ID or model name; the provider page also filters by enabled state and model-catalog availability, and shows model counts and matching models.
 - **Light and dark themes**: follows DSH theme variables, with weight compensation on dark backgrounds, tabular numbers and respect for the reduced-motion preference.
 
 ![Quota rows in the provider settings](assets/route-light.png)
@@ -37,11 +38,11 @@ The same card in the dark theme:
 The npm package is `dsh-api-limit`; install the current version:
 
 ```bash
-npm view dsh-api-limit version   # 1.5.0
-dsh plugin --profile <profile> add dsh-api-limit@1.5.0
+npm view dsh-api-limit version   # 1.6.0
+dsh plugin --profile <profile> add dsh-api-limit@1.6.0
 ```
 
-You can also type `dsh-api-limit` or `dsh-api-limit@1.5.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.5.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
+You can also type `dsh-api-limit` or `dsh-api-limit@1.6.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.6.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
 
 If the host asks for a restart after upgrading, restart DSH.
 
@@ -83,9 +84,11 @@ The three template presets only need the relay base URL: the generic template re
 
 ### Token Plan presets
 
-Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine.
+Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Command Code, Ollama Cloud, Xiaomi MiMo Token Plan, Volcengine, OpenDesign.
 
 These endpoints return quota windows (5-hour / weekly / monthly) and accumulated usage; the plugin normalizes labels, values and reset times before rendering.
+
+OpenDesign uses the separate Vela control-plane quota API; its control key is not an inference API key. A key saved manually in DSH takes precedence. Otherwise the plugin automatically checks `VELA_CONTROL_KEY` and then the local official Vela CLI `prod` login profile, so users who have run `vela login` do not need to copy the key again. You can also save a key in the settings page; it stays in the DSH credential store and overrides automatic discovery. The workspace ID is optional: when left blank, the plugin reads the official workspace directory at `/api/v1/workspaces`, selects a workspace whose membership and lifecycle are both `active` (preferring the personal workspace, otherwise the first eligible entry), and queries that workspace's Token Plan. An explicit workspace ID skips the directory request. Each credit window is shown as its own remaining percentage; the 5-hour and weekly windows are never merged or summed. A missing active plan, an undetermined default workspace and control-plane access denial each have their own message and are never reported as zero quota.
 
 ### Custom scripts
 
@@ -102,6 +105,7 @@ Any JSON endpoint can be parsed with a script, whose returned fields map to bala
 | Visible fields | all | Which values the dock line shows. |
 | Hint when not configured | on | Shows "未开启余额查询" for providers without a query. |
 | Display position | near composer (auto) | May be changed to the left sidebar footer, where quotas appear in a card. |
+| Show only the current provider | off | Available when quotas are displayed in the left sidebar. When on, only the provider used by the current conversation is shown; an unrecognised current provider hides the quota card. |
 | Sidebar card style | detailed list | May be changed to circular percentages: convertible remaining quotas use rings with a centered percentage, and all other values stay in the detail rows. |
 
 Field toggles affect the quick quota display (both the dock line and sidebar cards, whether list or circular-percentage style); the hover breakdown stays complete. With every field off and an existing result, the display shows "暂无显示字段". A sidebar card can be collapsed with its top-right button to keep only the provider name and any alert; the collapsed state is remembered locally.
@@ -112,6 +116,8 @@ Circular percentages first show percentage windows returned by the provider. For
 
 The **Multi-provider usage overview** lists each configured provider's latest successful result, query time, most recent query error, threshold alerts and metric trends. Values remain in their original units and are never added across currencies or quota windows. The overview refreshes once a minute and after queries or configuration changes.
 
+The overview's search box matches provider names, provider IDs, model display names and model IDs, ignoring case and surrounding whitespace. It changes only what is shown: when a model matches, its configured provider keeps its query time, values, alerts and history, and lists the matching model names. When nothing matches, the page reports how many providers were left out; clearing the search restores all results. Searching never changes query configuration, cache or history.
+
 History snapshots are stored in the local DSH plugin data and contain only timestamps, metric values, labels, units, scope, reset times and a one-way query-source digest; credential values are not stored. Retention is configurable in global settings, with a limit of 500 snapshots per provider. Changing the query source or metric identity prevents old samples from feeding a new estimate.
 
 Each provider can have a balance/remaining threshold with an exact unit match, and a remaining-plan-percentage threshold. Alerts appear in the overview and the active provider's dock row; the plugin does not send operating-system notifications.
@@ -121,6 +127,10 @@ Each provider can have a balance/remaining threshold with an exact unit match, a
 Depletion times are estimates. They require the same source, metric and reset window, at least three snapshots spanning an hour, non-increasing values with positive consumption, and a latest value matching the successful result. Plan windows and OpenRouter effective remaining quota also require a valid reset after that query. The UI names the successful sample time and projected calendar date; cached estimates are not presented as days remaining from now.
 
 Source digests distinguish query configuration and credential reference names, without storing key contents. Rotating a key under the same reference cannot be detected; use a new reference name when switching accounts to avoid mixing their history. Ollama allowance limits are displayed and recorded but do not trigger remaining-balance alerts or depletion forecasts.
+
+### Model provider catalog
+
+The **模型服务商** tab lists the providers discovered by DSH together with their enabled state. Model catalogs load asynchronously after the first paint; each card shows a model count or a state such as "该服务商未公布模型" or "模型目录读取失败". The search box matches provider names, IDs, model display names and model IDs, and works together with the **All**, **Enabled**, **Disabled** and **Has model catalog** filters. When a search matches models, their names appear as chips on the card, and the summary shows the number matched out of the total. Filtering never changes a provider's enabled state or discards an open configuration draft.
 
 ## Custom script
 

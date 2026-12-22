@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, resolveApiQuery, QueryError } from './providers.js';
 import { normalizePlan, queryPlan, PLAN_LIST } from './plans.js';
+import { openDesignCredentialStatus, readVelaControlCredential } from './vela-auth.js';
 
 export const name = 'api-limit';
 export const inject = ['connection', 'llm', 'credentials', 'configEditor'];
@@ -114,6 +115,7 @@ function readSettings(config) {
     showUnconfigured: config.showUnconfigured !== false,
     display: normalizeDisplay(config.display),
     dockPosition: normalizeDockPosition(config.dockPosition),
+    sidebarCurrentProviderOnly: config.sidebarCurrentProviderOnly === true,
     cardStyle: normalizeCardStyle(config.cardStyle),
   };
 }
@@ -513,7 +515,107 @@ export function apply(ctx, config = {}) {
     return value;
   }
 
+  const MODEL_CATALOG_TTL = 10 * 60 * 1000;
+  const MODEL_CATALOG_FAILURE_TTL = 60 * 1000;
+  const MODEL_CATALOG_LIMIT = 300;
+  const MODEL_CATALOG_TIMEOUT = 8000;
+  const modelCatalog = new Map();
+  const modelPending = new Map();
+
+  function normalizeModelEntry(entry) {
+    const id = typeof entry?.id === 'string' ? entry.id.trim() : '';
+    if (!id) return null;
+    const name = typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : id;
+    return { id: id.slice(0, 160), name: name.slice(0, 160) };
+  }
+
+  function withTimeout(promise, ms) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('model catalog timeout')), ms);
+      timer.unref?.();
+      Promise.resolve(promise).then(
+        value => { clearTimeout(timer); resolve(value); },
+        error => { clearTimeout(timer); reject(error); },
+      );
+    });
+  }
+
+  /**
+   * 列出单个服务商公布的模型目录。宿主按服务商隔离失败，插件也保持同样的隔离：
+   * 一家服务商取不到目录只影响它自己，其它服务商照常返回。
+   */
+  async function listProviderModels(provider, refresh = false) {
+    const hit = modelCatalog.get(provider);
+    const ttl = hit?.failed ? MODEL_CATALOG_FAILURE_TTL : MODEL_CATALOG_TTL;
+    if (!refresh && hit && Date.now() - hit.at < ttl) return hit.models;
+    const pending = modelPending.get(provider);
+    if (pending) return pending;
+    const llm = ctx.llm;
+    if (!llm || typeof llm.listModels !== 'function') {
+      modelCatalog.set(provider, { at: Date.now(), models: [], failed: false, unsupported: true });
+      return [];
+    }
+    const task = Promise.resolve()
+      .then(() => withTimeout(Promise.resolve(llm.listModels(provider)), MODEL_CATALOG_TIMEOUT))
+      .then(list => {
+        const models = [];
+        const seen = new Set();
+        for (const entry of Array.isArray(list) ? list : []) {
+          const normalized = normalizeModelEntry(entry);
+          if (!normalized || seen.has(normalized.id)) continue;
+          seen.add(normalized.id);
+          models.push(normalized);
+          if (models.length >= MODEL_CATALOG_LIMIT) break;
+        }
+        modelCatalog.set(provider, { at: Date.now(), models, failed: false });
+        return models;
+      })
+      .catch(error => {
+        logger.warn('Model catalog lookup failed for %s (%s)', provider, error instanceof Error ? error.message : 'unknown');
+        modelCatalog.set(provider, { at: Date.now(), models: [], failed: true });
+        return [];
+      })
+      .then(models => {
+        modelPending.delete(provider);
+        return models;
+      });
+    modelPending.set(provider, task);
+    return task;
+  }
+
+  /**
+   * 读取单个服务商已缓存的模型目录，不触发网络请求。缓存为空且从未成功过时返回空数组。
+   */
+  function cachedModels(provider) {
+    return modelCatalog.get(provider)?.models ?? [];
+  }
+
+  function catalogState(provider) {
+    const hit = modelCatalog.get(provider);
+    if (!hit) return 'loading';
+    if (hit.failed) return 'failed';
+    if (hit.unsupported) return 'unsupported';
+    return hit.models.length > 0 ? 'ready' : 'empty';
+  }
+
+  /**
+   * 后台补齐模型目录：失败只记日志，绝不影响服务商列表本身。
+   */
+  function refreshModelsInBackground(provider) {
+    const hit = modelCatalog.get(provider);
+    const ttl = hit?.failed ? MODEL_CATALOG_FAILURE_TTL : MODEL_CATALOG_TTL;
+    if (hit && Date.now() - hit.at < ttl) return;
+    void listProviderModels(provider, true).catch(() => {});
+  }
+
   async function resolveCredential(provider, query) {
+    if (query.kind === 'plan' && query.preset === 'openDesign') {
+      if (query.ref) {
+        const stored = (await ctx.credentials.resolve(query.ref))?.value;
+        if (stored) return stored;
+      }
+      return readVelaControlCredential()?.value;
+    }
     if (query.ref) return (await ctx.credentials.resolve(query.ref))?.value;
     for (const ref of nativeRefs(ctx.llm, provider)) {
       const value = (await ctx.credentials.resolve(ref))?.value;
@@ -537,6 +639,9 @@ export function apply(ctx, config = {}) {
       const query = normalizeSaved(saved, provider);
       const needsCredential = query.kind === 'plan' || query.kind === 'script' || query.auth !== 'none';
       const credential = needsCredential ? await resolveCredential(provider, query) : undefined;
+      if (query.kind === 'plan' && query.preset === 'openDesign' && !credential) {
+        throw new QueryError('openDesignCredentialMissing');
+      }
       const timeout = settings.timeoutSeconds * 1000;
       const result = query.kind === 'plan'
         ? await queryPlan(query, credential, signal, timeout)
@@ -585,6 +690,9 @@ export function apply(ctx, config = {}) {
         kind: result?.kind ?? saved.kind ?? 'api',
         preset: result?.preset ?? saved.preset ?? '',
         result,
+        models: cachedModels(provider),
+        modelCount: cachedModels(provider).length,
+        modelState: catalogState(provider),
         history: historySummary(provider, result),
         alert: alertRules[provider] ?? { balanceThreshold: null, balanceUnit: '', planPercent: null },
         triggeredAlerts: triggeredAlerts(provider, result),
@@ -602,9 +710,12 @@ export function apply(ctx, config = {}) {
   async function dispatch(input, signal) {
     await ready;
     if (input.action === 'providers') {
+      const providers = ctx.llm.listProviders();
+      for (const { id } of providers) refreshModelsInBackground(id);
       return {
-        providers: ctx.llm.listProviders().map(({ id, name: title }) => {
+        providers: providers.map(({ id, name: title }) => {
           const saved = routes.get(id);
+          const models = cachedModels(id);
           return {
             id, name: title, refs: nativeRefs(ctx.llm, id),
             enabled: Boolean(saved),
@@ -612,11 +723,29 @@ export function apply(ctx, config = {}) {
             preset: saved?.preset ?? '',
             url: saved?.url ?? saved?.baseUrl ?? '',
             reuseUrl: saved?.kind === undefined || saved?.kind === 'api' ? providerBaseUrl(id) : '',
+            models,
+            modelCount: models.length,
+            modelState: catalogState(id),
           };
         }),
         plans: PLAN_LIST,
         settings,
       };
+    }
+    if (input.action === 'modelCatalog') {
+      const refresh = input.refresh === true;
+      if (input.provider) {
+        const provider = providerId(input.provider);
+        if (!ctx.llm.listProviders().some(item => item.id === provider)) throw new QueryError('invalidProvider');
+        const models = await listProviderModels(provider, refresh);
+        return { provider, models, modelCount: models.length, modelState: catalogState(provider) };
+      }
+      const providers = ctx.llm.listProviders();
+      const catalogs = await Promise.all(providers.map(async ({ id }) => {
+        const models = await listProviderModels(id, refresh);
+        return { provider: id, models, modelCount: models.length, modelState: catalogState(id) };
+      }));
+      return { catalogs };
     }
     if (input.action === 'saveSettings') {
       const enabled = input.enabled !== false;
@@ -626,8 +755,11 @@ export function apply(ctx, config = {}) {
       const display = input.display === undefined ? settings.display : normalizeDisplay(input.display);
       const showUnconfigured = input.showUnconfigured === undefined ? settings.showUnconfigured : input.showUnconfigured !== false;
       const dockPosition = input.dockPosition === undefined ? settings.dockPosition : normalizeDockPosition(input.dockPosition);
+      const sidebarCurrentProviderOnly = input.sidebarCurrentProviderOnly === undefined
+        ? settings.sidebarCurrentProviderOnly
+        : input.sidebarCurrentProviderOnly === true;
       const cardStyle = input.cardStyle === undefined ? settings.cardStyle : normalizeCardStyle(input.cardStyle);
-      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display, dockPosition, cardStyle }));
+      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display, dockPosition, sidebarCurrentProviderOnly, cardStyle }));
       await pruneHistory();
       schedule();
       return { settings };
@@ -646,7 +778,10 @@ export function apply(ctx, config = {}) {
         triggeredAlerts: triggeredAlerts(provider, result),
       };
     }
-    if (input.action === 'overview') return overview();
+    if (input.action === 'overview') {
+      for (const { id } of ctx.llm.listProviders()) refreshModelsInBackground(id);
+      return overview();
+    }
     if (input.action === 'refreshAll') {
       if (!settings.enabled) throw new QueryError('disabled');
       for (const [provider, saved] of routes) {
@@ -661,6 +796,9 @@ export function apply(ctx, config = {}) {
         }
       }
       return overview();
+    }
+    if (input.action === 'openDesignAuth') {
+      return { auth: openDesignCredentialStatus() };
     }
     if (input.action === 'credential') {
       const ref = input.ref;

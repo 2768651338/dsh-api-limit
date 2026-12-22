@@ -98,6 +98,25 @@ render('the dock host detector recognizes only the active DS Bot conversation st
   }), false);
 });
 
+render('switching token plan presets manages the OpenDesign control-key reference and workspace', async () => {
+  const { mod } = await load();
+  const { selectPlanPreset } = mod.__testing;
+  const kimi = { kind: 'plan', preset: 'kimi', ref: 'KIMI_KEY', workspaceId: '' };
+  const open = selectPlanPreset(kimi, 'openDesign');
+  assert.equal(open.preset, 'openDesign');
+  assert.equal(open.ref, '', 'new OpenDesign drafts do not require a DSH credential name');
+  assert.equal(open.workspaceId, '');
+  const configured = { ...open, ref: 'MY_VALA_KEY', workspaceId: 'ws_team' };
+  assert.deepEqual(selectPlanPreset(configured, 'openDesign'), configured);
+  const zhipu = selectPlanPreset(configured, 'zhipu');
+  assert.equal(zhipu.ref, 'MY_VALA_KEY');
+  assert.equal(zhipu.workspaceId, '');
+  const campaign = selectPlanPreset(open, 'kimi');
+  assert.equal(campaign.ref, '');
+  assert.equal(campaign.workspaceId, '');
+  assert.deepEqual(kimi, { kind: 'plan', preset: 'kimi', ref: 'KIMI_KEY', workspaceId: '' });
+});
+
 render('sidebar position hides composer docks and exposes the sidebar component', async () => {
   const { mod } = await load();
   const { slotVisible, SidebarDock } = mod.__testing;
@@ -197,7 +216,7 @@ render('client only requests the slots service', async () => {
 render('action colors stay readable in both themes without inheriting the near-white host brand', async () => {
   const { mod } = await load();
   const { styles, STYLE_VERSION } = mod.__testing;
-  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.6');
+  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.7');
   const action = cssToken(styles, 'action');
   const hover = cssToken(styles, 'action-hover');
   const active = cssToken(styles, 'action-active');
@@ -743,4 +762,65 @@ render('the custom script pane exposes the base url, the documented sample and t
   assert.match(markup, /\{\{apiKey\}\}/);
   assert.match(markup, /单次限时 1 秒/);
   assert.doesNotMatch(markup, /undefined/);
+});
+
+render('provider search matches provider names, provider ids and model names', async () => {
+  const { mod } = await load();
+  const { filterProviders, providerMatches, providerModelHits, modelStateText } = mod.__testing;
+  const providers = [
+    { id: 'deepseek', name: 'DeepSeek', enabled: true, models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }], modelCount: 1, modelState: 'ready' },
+    { id: 'moonshot', name: 'Moonshot', enabled: false, models: [{ id: 'kimi-k2', name: 'Kimi K2' }], modelCount: 1, modelState: 'ready' },
+    { id: 'openai', name: 'OpenAI', enabled: false, models: [], modelCount: 0, modelState: 'empty' },
+  ];
+  assert.equal(providerMatches(providers[0], 'deepseek'), true);
+  assert.equal(providerMatches(providers[0], 'DEEPSEEK'), true, 'the search is case insensitive');
+  assert.equal(providerMatches(providers[1], 'kimi'), true, 'a model name finds its provider');
+  assert.equal(providerMatches(providers[2], 'gpt'), false);
+  assert.deepEqual(filterProviders(providers, { query: 'kimi' }).map(item => item.id), ['moonshot']);
+  assert.deepEqual(filterProviders(providers, { filter: 'enabled' }).map(item => item.id), ['deepseek']);
+  assert.deepEqual(filterProviders(providers, { filter: 'disabled' }).map(item => item.id), ['moonshot', 'openai']);
+  assert.deepEqual(filterProviders(providers, { filter: 'models' }).map(item => item.id), ['deepseek', 'moonshot']);
+  assert.deepEqual(filterProviders(providers, { query: 'kimi', filter: 'enabled' }), [], 'query and filter combine');
+  assert.deepEqual(providerModelHits(providers[1], 'kimi'), [{ id: 'kimi-k2', name: 'Kimi K2' }]);
+  assert.deepEqual(providerModelHits(providers[1], 'moonshot'), [], 'the provider name itself is not a model hit');
+  assert.equal(modelStateText(providers[0]), '1 个模型');
+  assert.equal(modelStateText(providers[2]), '该服务商未公布模型');
+  assert.equal(modelStateText({ modelState: 'failed' }), '模型目录读取失败');
+  assert.equal(modelStateText({ modelState: 'loading' }), '正在读取模型目录');
+  assert.equal(modelStateText({ modelState: 'unsupported' }), '该宿主未提供模型目录');
+});
+
+render('provider search also matches the overview item shape where the id lives under provider', async () => {
+  const { mod } = await load();
+  const { filterProviders, providerMatches, providerModelHits } = mod.__testing;
+  const overviewItems = [
+    { provider: 'orbit-cloud', name: 'Orbit Cloud', models: [{ id: 'orbit-large', name: 'Orbit Large' }, { id: 'orbit-lite', name: 'Orbit Lite' }], modelCount: 2, modelState: 'ready' },
+    { provider: 'cobalt-models', name: 'Cobalt Models', models: [], modelCount: 0, modelState: 'loading' },
+  ];
+  assert.equal(providerMatches(overviewItems[0], 'orbit-cloud'), true, 'overview items expose their id as provider');
+  assert.equal(providerMatches(overviewItems[0], 'ORBIT-LARGE'), true, 'model ids still match');
+  assert.equal(providerMatches(overviewItems[0], 'orbit-cloud '), true, 'surrounding whitespace is trimmed');
+  assert.equal(providerMatches(overviewItems[1], 'orbit-cloud'), false, 'the other overview item is not a match');
+  assert.deepEqual(filterProviders(overviewItems, { query: 'orbit-cloud' }).map(item => item.provider), ['orbit-cloud']);
+  assert.deepEqual(providerModelHits(overviewItems[0], 'orbit-cloud'), [], 'an id hit on the provider is not a model hit');
+});
+
+render('the overview preview and the provider panel both expose a search field', async () => {
+  const { react, mod } = await load();
+  const { renderToStaticMarkup } = profileRequire('react-dom/server');
+  const overview = renderToStaticMarkup(react.createElement(mod.__testing.Overview, {
+    overview: {
+      configuredProviders: ['deepseek'],
+      items: [{
+        provider: 'deepseek', name: 'DeepSeek', result: { checkedAt: '2026-12-19T00:00:00.000Z', metrics: [{ key: 'balance', label: '余额', value: 12, unit: 'USD' }] },
+        history: [], triggeredAlerts: [],
+      }],
+    },
+  }));
+  assert.match(overview, /搜索服务商或模型/);
+  assert.match(overview, /DeepSeek/);
+  assert.match(overview, /余额/);
+  const page = renderToStaticMarkup(react.createElement(react.Fragment, null,
+    react.createElement(mod.__testing.Overview, { overview: { items: [], configuredProviders: [] } })));
+  assert.match(page, /尚无已配置服务商/);
 });

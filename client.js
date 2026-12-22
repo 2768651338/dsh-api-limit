@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
       { id: 'global', label: '全局设置' },
       { id: 'providers', label: '模型服务商' },
     ];
-    const packageVersion = '1.5.0'; // Keep in sync with package.json when releasing.
+    const packageVersion = '1.6.0'; // Keep in sync with package.json when releasing.
     const footerDictionaries = {
       'zh-CN': {
         support: '项目支持', star: '点个 Star ⭐', starAccessible: '点个 Star ⭐（在新标签页中打开）',
@@ -38,8 +38,18 @@ window.__ModuleLoader__.load({
       },
     };
     const footerFallback = footerDictionaries['zh-CN'];
-    const errors = { invalidEndpoint: '无法解析该接口地址，请检查是否写完整。', endpointNotHttps: '接口地址必须以 https:// 开头。', endpointHasParameters: '接口地址不能携带查询参数（?）、片段（#）或账号密码。', endpointNotPublicName: '接口地址必须使用公网域名，不能用 IP 地址或本机名。', missingEndpoint: '请填写接口基址，或确认该服务商已在 DSH 设置里配置了请求地址。', missingPaths: '请至少填写一个响应字段路径。', invalidPath: '字段路径须以 / 开头。', invalidUserId: 'New API 用户 ID 需为数字。', missingCredential: '凭据引用未配置或未找到。', invalidCredentialRef: '请输入有效的凭据引用名。', mappingMismatch: '配置的字段不存在或其值不是有效数字。', privateEndpoint: '接口域名指向非公网地址。', timeout: '查询超时。', invalidResponse: '接口响应格式不符合预期。', invalidProvider: '未知的模型服务商。', upstreamStatus: '上游接口拒绝了查询。', notConfigured: '请先保存查询配置。', redirectBlocked: '接口返回了重定向，请填写最终地址。', busy: '该服务商正在查询，或并行查询已达上限。', disabled: '用量查询已关闭，请在设置中启用。', invalidCredential: '凭据内容包含不可发送的字符。', responseTooLarge: '接口响应过大。', networkError: '网络请求失败。', cancelled: '查询已取消。', disabledByToggle: '用量查询已关闭。', invalidRef: '凭据名需以字母或下划线开头，且只含字母、数字与下划线。', invalidSecret: '密钥不能为空，也不能包含空格或非 ASCII 字符。', credentialReadOnly: '该凭据不可写入，请换一个引用名。', invalidOrganization: '请填写智谱团队的组织 ID。', invalidProject: '请填写智谱团队的项目 ID。', missingScript: '请填写查询脚本。', scriptTooLong: '脚本过长（上限 20000 字符）。', invalidScript: '脚本格式不正确：需要是用圆括号包住、包含 request 与 extractor 的对象。', missingBaseUrl: '请填写脚本使用的接口基址。', scriptFailed: '脚本执行失败。', invalidAlert: '预警值无效，请检查范围与单位。' };
-    const empty = () => ({ kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '', url: '', userId: '', unit: '', paths: {}, script: '', baseUrl: '' });
+    const errors = { invalidEndpoint: '无法解析该接口地址，请检查是否写完整。', endpointNotHttps: '接口地址必须以 https:// 开头。', endpointHasParameters: '接口地址不能携带查询参数（?）、片段（#）或账号密码。', endpointNotPublicName: '接口地址必须使用公网域名，不能用 IP 地址或本机名。', missingEndpoint: '请填写接口基址，或确认该服务商已在 DSH 设置里配置了请求地址。', missingPaths: '请至少填写一个响应字段路径。', invalidPath: '字段路径须以 / 开头。', invalidUserId: 'New API 用户 ID 需为数字。', missingCredential: '凭据引用未配置或未找到。', openDesignCredentialMissing: '未找到 OpenDesign 控制面凭据。请先在本机运行 vela login，或在本页下方手动保存控制面密钥。', invalidCredentialRef: '请输入有效的凭据引用名。', mappingMismatch: '配置的字段不存在或其值不是有效数字。', privateEndpoint: '接口域名指向非公网地址。', timeout: '查询超时。', invalidResponse: '接口响应格式不符合预期。', invalidProvider: '未知的模型服务商。', upstreamStatus: '上游接口拒绝了查询。', notConfigured: '请先保存查询配置。', redirectBlocked: '接口返回了重定向，请填写最终地址。', busy: '该服务商正在查询，或并行查询已达上限。', disabled: '用量查询已关闭，请在设置中启用。', invalidCredential: '凭据内容包含不可发送的字符。', responseTooLarge: '接口响应过大。', networkError: '网络请求失败。', cancelled: '查询已取消。', disabledByToggle: '用量查询已关闭。', invalidRef: '凭据名需以字母或下划线开头，且只含字母、数字与下划线。', invalidSecret: '密钥不能为空，也不能包含空格或非 ASCII 字符。', credentialReadOnly: '该凭据不可写入，请换一个引用名。', invalidOrganization: '请填写智谱团队的组织 ID。', invalidProject: '请填写智谱团队的项目 ID。', invalidWorkspaceId: '工作区 ID 须以字母或数字开头，只含字母、数字、短横线与下划线（最长 128 个字符）。', controlKeyRequired: 'OpenDesign 额度查询需要单独配置控制面密钥及凭据引用，不能使用推理 API Key。', openDesignAccessDenied: 'OpenDesign 拒绝了查询，请检查控制面密钥是否有效、是否拥有该工作区权限，以及工作区 ID 是否正确。', workspaceUnavailable: '无法确定 OpenDesign 的默认工作区，请确认控制面密钥可访问有效工作区，或直接填写工作区 ID。', noActivePlan: 'OpenDesign 当前工作区没有生效的 Token Plan 订阅。', missingScript: '请填写查询脚本。', scriptTooLong: '脚本过长（上限 20000 字符）。', invalidScript: '脚本格式不正确：需要是用圆括号包住、包含 request 与 extractor 的对象。', missingBaseUrl: '请填写脚本使用的接口基址。', scriptFailed: '脚本执行失败。', invalidAlert: '预警值无效，请检查范围与单位。' };
+    const empty = () => ({ kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '', url: '', userId: '', unit: '', paths: {}, script: '', baseUrl: '', workspaceId: '' });
+    const OPEN_DESIGN_DEFAULT_REF = 'OPENDESIGN_CONTROL_KEY';
+
+    function selectPlanPreset(current, preset) {
+      const openDesign = preset === 'openDesign';
+      const wasOpenDesign = current.preset === 'openDesign';
+      const ref = openDesign
+        ? (wasOpenDesign ? (current.ref ?? '') : '')
+        : (wasOpenDesign && (current.ref === OPEN_DESIGN_DEFAULT_REF || !current.ref) ? '' : current.ref);
+      return { ...current, preset, ref, workspaceId: openDesign && wasOpenDesign ? (current.workspaceId ?? '') : '' };
+    }
     const sampleScript = `({
   request: {
     url: "{{baseUrl}}/api/usage",
@@ -58,7 +68,7 @@ window.__ModuleLoader__.load({
     const DOCK_HOST_STYLE = 'style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]';
 
     const STYLE_ID = 'dsh-api-limit-style';
-    const STYLE_VERSION = 'dsh-api-limit@1.0.6';
+    const STYLE_VERSION = 'dsh-api-limit@1.0.7';
     const styles = `
 .dshal{--dshal-r:14px;--dshal-text:var(--dsw-alias-label-primary,currentColor);--dshal-muted:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 62%,transparent));--dshal-accent:var(--dsw-alias-brand-primary,#4f7cff);--dshal-action:#2563eb;--dshal-action-hover:#1d4ed8;--dshal-action-active:#1e40af;--dshal-on-action:#ffffff;--dshal-switch-off:#8e8e93;--dshal-focus:#2563eb;--dshal-ok:var(--dsw-alias-state-success-primary,#2f9e68);--dshal-warn:var(--dsw-alias-state-warn-primary,#b8860b);--dshal-err:var(--dsw-alias-state-error-primary,#cf4b4b);--dshal-idle:var(--dsw-alias-state-idle-primary,color-mix(in srgb,currentColor 45%,transparent));--dshal-s1:var(--dsw-alias-bg-layer-1,color-mix(in srgb,currentColor 4%,transparent));--dshal-s2:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 7%,transparent));--dshal-w:400;--dshal-wb:600;color:var(--dshal-text);font-weight:var(--dshal-w);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .dshal[data-scheme=dark]{--dshal-focus:#60a5fa;--dshal-w:360;--dshal-wb:560}
@@ -216,6 +226,12 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 .dshal-forecast-note{color:var(--dshal-muted);font-size:.75rem;line-height:1.5}
 .dshal-btn-text{background:transparent;color:var(--dshal-muted);font-weight:var(--dshal-w)}
 .dshal-btn-text:hover{background:color-mix(in srgb,var(--dshal-text) 7%,transparent);color:var(--dshal-text)}
+.dshal-searchbar{display:grid;gap:10px;align-items:end;grid-template-columns:minmax(0,1fr);justify-items:stretch}
+@media (min-width:720px){.dshal-searchbar{grid-template-columns:minmax(0,1fr) auto}}
+.dshal-searchbar .dshal-field{max-width:420px}
+.dshal-provider-models{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px;min-width:0}
+.dshal-chip{display:inline-flex;align-items:center;max-width:100%;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--dshal-text) 6%,transparent);color:var(--dshal-muted);font-size:.72rem;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dshal-provider-sum+.dshal-provider-sum{color:color-mix(in srgb,var(--dshal-muted) 78%,transparent)}
 @media (prefers-reduced-motion:reduce){.dshal,.dshal *{transition-duration:.01ms!important;animation-duration:.01ms!important}.dshal-dock-spinner{animation:none!important}}
 `;
 
@@ -465,6 +481,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             showUnconfigured: state.showUnconfigured !== false,
             display: state.display ?? { fields: fieldOrder },
             dockPosition: state.dockPosition ?? 'auto',
+            sidebarCurrentProviderOnly: state.sidebarCurrentProviderOnly === true,
             cardStyle: state.cardStyle ?? 'list',
           });
           setState(data.settings);
@@ -503,6 +520,15 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             }, fieldLabels[id]))),
           h('p', { className: 'dshal-sub' }, '默认全部显示；影响输入框单行与侧边栏卡片，悬停明细始终完整。')),
         field('额度显示位置', state.dockPosition ?? 'auto', set('dockPosition'), dockPositions),
+        state.dockPosition === 'sidebar' && h('div', { className: 'dshal-switchrow' },
+          h('div', null,
+            h('strong', null, '仅显示当前选中的服务商'),
+            h('p', null, '开启后只显示当前会话使用的服务商；无法识别当前服务商时不显示额度卡片。')),
+          h(Toggle, {
+            checked: state.sidebarCurrentProviderOnly === true,
+            label: '仅显示当前选中的服务商',
+            onChange: set('sidebarCurrentProviderOnly'),
+          })),
         field('侧边栏卡片形式', state.cardStyle ?? 'list', set('cardStyle'), cardStyles, null,
           state.dockPosition === 'sidebar'
             ? '可换算的剩余额度以圆环展示，其余数值仍按明细列出。'
@@ -574,29 +600,46 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
     }
 
     function Overview({ overview }) {
+      const [query, setQuery] = useState('');
       const items = overview?.items ?? [];
       const configuredCount = overview?.configuredProviders?.length ?? items.length;
       const alertCount = items.reduce((sum, item) => sum + (item.triggeredAlerts?.length ?? 0), 0);
+      const visible = items.filter(item => providerMatches(item, query));
+      const hiddenCount = items.length - visible.length;
       return h(Section, {
         title: '多服务商用量总览',
         sub: `${configuredCount} 个已配置服务商 · ${items.filter(item => item.result).length} 个有缓存结果${alertCount ? ` · ${alertCount} 项额度预警` : ''}`,
       },
+        h('div', { className: 'dshal-searchbar' },
+          h('label', { className: 'dshal-field' },
+            h('span', { className: 'dshal-label' }, '搜索服务商或模型'),
+            h('input', {
+              className: 'dshal-input', type: 'search', value: query,
+              placeholder: '按服务商名、ID 或模型名筛选',
+              'aria-label': '搜索服务商或模型',
+              onChange: event => setQuery(event.target.value),
+            }))),
         items.length === 0
           ? h('p', { className: 'dshal-sub' }, '尚无已配置服务商。')
-          : h('div', { className: 'dshal-overview' }, items.map(item => {
-            const metrics = item.result?.metrics ?? [];
-            const alert = alertText(item.triggeredAlerts);
-            const failure = item.failure ? `最近查询失败（${item.failure.code}，${new Date(item.failure.at).toLocaleString()}）；保留旧结果。` : '';
-            return h('article', { key: item.provider, className: 'dshal-overview-row' },
-              h('div', { className: 'dshal-overview-title' },
-                h('strong', null, item.name),
-                h('span', { className: 'dshal-sub' }, item.result ? `查询于 ${new Date(item.result.checkedAt).toLocaleString()}` : '待查询')),
-              metrics.length ? h('div', { className: 'dshal-overview-metrics' }, metrics.map((metric, index) => h('span', { key: `${metric.key}/${metric.label}/${metric.unit}/${index}`, className: 'dshal-sub' },
-                `${metric.label ?? labels[metric.key] ?? metric.key}：${metric.value === null ? '未设上限' : `${metric.value}${metric.unit ? ` ${metric.unit}` : ''}`}`))) : h('span', { className: 'dshal-sub' }, '无额度缓存'),
-              alert && h('span', { className: 'dshal-alert-strong', role: 'status' }, `额度预警：${alert}`),
-              failure && h('span', { className: 'dshal-alert', role: 'status' }, failure),
-              item.history?.length > 0 && h(HistoryPanel, { metrics: item.history }));
-          })));
+          : visible.length === 0
+            ? h('p', { className: 'dshal-sub' }, `没有匹配的服务商（共 ${items.length} 个）。`)
+            : h('div', { className: 'dshal-overview' }, visible.map(item => {
+              const metrics = item.result?.metrics ?? [];
+              const alert = alertText(item.triggeredAlerts);
+              const failure = item.failure ? `最近查询失败（${item.failure.code}，${new Date(item.failure.at).toLocaleString()}）；保留旧结果。` : '';
+              const hits = providerModelHits(item, query);
+              return h('article', { key: item.provider, className: 'dshal-overview-row' },
+                h('div', { className: 'dshal-overview-title' },
+                  h('strong', null, item.name),
+                  h('span', { className: 'dshal-sub' }, item.result ? `查询于 ${new Date(item.result.checkedAt).toLocaleString()}` : '待查询')),
+                metrics.length ? h('div', { className: 'dshal-overview-metrics' }, metrics.map((metric, index) => h('span', { key: `${metric.key}/${metric.label}/${metric.unit}/${index}`, className: 'dshal-sub' },
+                  `${metric.label ?? labels[metric.key] ?? metric.key}：${metric.value === null ? '未设上限' : `${metric.value}${metric.unit ? ` ${metric.unit}` : ''}`}`))) : h('span', { className: 'dshal-sub' }, '无额度缓存'),
+                hits.length > 0 && h('span', { className: 'dshal-sub' }, `命中模型：${hits.slice(0, 4).map(model => model.name || model.id).join('、')}${hits.length > 4 ? ` 等 ${hits.length} 个` : ''}`),
+                alert && h('span', { className: 'dshal-alert-strong', role: 'status' }, `额度预警：${alert}`),
+                failure && h('span', { className: 'dshal-alert', role: 'status' }, failure),
+                item.history?.length > 0 && h(HistoryPanel, { metrics: item.history }));
+            })),
+        hiddenCount > 0 && h('p', { className: 'dshal-sub' }, `另有 ${hiddenCount} 个服务商未匹配当前搜索。`));
     }
 
     function Route({ provider, plans, settings }) {
@@ -706,6 +749,9 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const [secret, setSecret] = useState('');
       const [credential, setCredential] = useState(null);
       const [credentialStatus, setCredentialStatus] = useState('');
+      const [openDesignAuth, setOpenDesignAuth] = useState(null);
+      const [openDesignAuthAttempt, setOpenDesignAuthAttempt] = useState(0);
+      const probingOpenDesign = draft.kind === 'plan' && draft.preset === 'openDesign';
       useEffect(() => {
         const ref = String(draft.ref ?? '');
         if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(ref)) {
@@ -721,10 +767,28 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           });
         return () => controller.abort();
       }, [draft.ref]);
+      useEffect(() => {
+        if (!probingOpenDesign) {
+          setOpenDesignAuth(null);
+          return undefined;
+        }
+        const controller = new AbortController();
+        setOpenDesignAuth(null);
+        call('openDesignAuth', {}, controller.signal)
+          .then(data => {
+            if (!controller.signal.aborted) setOpenDesignAuth(data.auth ?? { available: false });
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setOpenDesignAuth({ available: false, failed: true });
+          });
+        return () => controller.abort();
+      }, [probingOpenDesign, openDesignAuthAttempt]);
       async function submitCredential(op) {
         setCredentialStatus('');
         try {
-          const data = await call('credential', { op, ref: draft.ref, value: op === 'save' ? secret : undefined });
+          const targetRef = requiresControlKey && !draft.ref ? OPEN_DESIGN_DEFAULT_REF : draft.ref;
+          const data = await call('credential', { op, ref: targetRef, value: op === 'save' ? secret : undefined });
+          if (requiresControlKey && !draft.ref) setDraft(current => ({ ...current, ref: targetRef }));
           setCredential(data.credential);
           if (op === 'save') setSecret('');
           setCredentialStatus(op === 'save' ? '已保存到 DSH 凭据。' : '已清除该凭据。');
@@ -756,11 +820,24 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const templateMode = ['general', 'newapi', 'sub2api'].includes(draft.preset);
       const category = groups.find(item => item.items.includes(draft.preset))?.id ?? 'official';
       const reuseRefs = provider.refs ?? [];
-      const usesOwnKey = Boolean(draft.ref);
+      const requiresControlKey = mode === 'plan' && plan?.auth === 'controlKey';
+      const usesOwnKey = requiresControlKey || Boolean(draft.ref);
       const switchMode = kind => setDraft(current => ({
-        ...current, kind, preset: kind === 'plan' ? (plans[0]?.id ?? 'kimi') : 'deepseek', auth: 'bearer', url: '', userId: '', unit: '', paths: {},
+        ...current, kind, preset: kind === 'plan' ? (plans[0]?.id ?? 'kimi') : 'deepseek', auth: 'bearer', url: '', userId: '', unit: '', paths: {}, workspaceId: '',
       }));
       const displayResult = trialResult ?? result;
+      const hasStoredControlKey = Boolean(credential?.configured);
+      const controlKeySummary = hasStoredControlKey
+        ? 'DSH 中已保存控制面密钥（优先使用）'
+        : openDesignAuth === null
+          ? '正在检测 Vela CLI 登录…'
+          : openDesignAuth.available
+            ? openDesignAuth.source === 'environment'
+              ? '已检测到环境变量 VELA_CONTROL_KEY'
+              : `已检测到官方 Vela CLI 登录（${openDesignAuth.profile}）`
+            : openDesignAuth.failed
+              ? '未能检测 Vela CLI 登录'
+              : '未检测到 Vela CLI 登录或控制面密钥';
       return h('div', { className: 'dshal-route', 'aria-busy': busy || loading },
         readError && h('div', { className: 'dshal-actions' },
           h('p', { role: 'alert', className: 'dshal-alert' }, readError),
@@ -781,10 +858,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             mode === 'api' && field('查询接口', draft.preset,
               value => setDraft(current => ({ ...current, preset: value, auth: value === 'custom' ? current.auth : 'bearer' })),
               Object.fromEntries((groups.find(item => item.id === category)?.items ?? []).map(id => [id, presets[id]]))),
-            mode === 'plan' && field('Token Plan 供应商', draft.preset, preset => setDraft(current => ({ ...current, preset })), Object.fromEntries(plans.map(({ id, label }) => [id, label]))),
+            mode === 'plan' && field('Token Plan 供应商', draft.preset, preset => setDraft(current => selectPlanPreset(current, preset)), Object.fromEntries(plans.map(({ id, label }) => [id, label]))),
             mode === 'plan' && plan?.needsUrl && field(draft.preset === 'volcengine' ? '额度查询地址（含 /api/plan 路径）' : '该供应商的 API Base URL', draft.url ?? '', set('url'), null, { required: true, placeholder: 'https://…' }),
             mode === 'plan' && plan?.needsIds && field('组织 ID（bigmodel-organization）', draft.orgId ?? '', set('orgId'), null, { required: true, maxLength: 128, placeholder: '团队组织 ID' }),
             mode === 'plan' && plan?.needsIds && field('项目 ID（bigmodel-project）', draft.projectId ?? '', set('projectId'), null, { required: true, maxLength: 128, placeholder: '团队项目 ID' }),
+            mode === 'plan' && plan?.needsWorkspace && field('工作区 ID（可选，留空自动选择默认工作区）', draft.workspaceId ?? '', set('workspaceId'), null, { maxLength: 128, placeholder: '留空自动获取，或填写 OpenDesign 工作区 ID' }),
             mode === 'api' && draft.preset === 'custom' && field('接口地址', draft.url ?? '', set('url'), null, { required: true, placeholder: 'https://…' }),
             mode === 'api' && draft.preset === 'custom' && field('认证方式', draft.auth, auth => setDraft(current => ({ ...current, auth, ref: auth === 'none' ? '' : current.ref })), { bearer: 'Bearer', 'x-api-key': 'X-API-Key', none: '无需认证' }),
             mode === 'api' && templateMode && field('接口基址（Base URL）', draft.url ?? '', set('url'), null, { placeholder: '粘贴 https://…/v1/chat/completions，或留空复用服务商地址' }),
@@ -794,7 +872,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 ? `留空将复用该服务商在 DSH 设置里配置的请求地址：${provider.reuseUrl}`
                 : '该服务商在 DSH 设置里没有可读的请求地址，请填写基址后再保存。'),
             mode === 'api' && draft.preset === 'newapi' && field('New API 用户 ID（New-Api-User）', draft.userId ?? '', set('userId'), null, { required: true, maxLength: 20, placeholder: '数字 ID，例如 1' }),
-            (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('div', { className: 'dshal-switchrow' },
+            !requiresControlKey && (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('div', { className: 'dshal-switchrow' },
               h('div', null,
                 h('strong', null, '使用新的密钥'),
                 h('p', null, '不勾选则复用该服务商现有的 DSH 密钥。')),
@@ -802,25 +880,30 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 checked: usesOwnKey, label: '使用新的密钥',
                 onChange: value => setDraft(current => ({ ...current, ref: value ? (current.ref || reuseRefs[0] || '') : '' })),
               })),
-            (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('p', { className: 'dshal-sub' }, reuseRefs.length > 0
+            !requiresControlKey && (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('p', { className: 'dshal-sub' }, reuseRefs.length > 0
               ? `可复用的凭据：${reuseRefs.join(' 或 ')}`
               : '该服务商没有声明可复用的环境密钥，请勾选「使用新的密钥」并填写凭据引用名。'),
-            (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && usesOwnKey && field('DSH 凭据引用名', draft.ref, set('ref'), null, { required: true, placeholder: mode === 'plan' ? '保存该供应商 API Key 的凭据名' : '例如 DEEPSEEK_API_KEY' }),
+            (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && usesOwnKey && !requiresControlKey && field('DSH 凭据引用名', draft.ref, set('ref'), null, { required: true, placeholder: mode === 'plan' ? '保存该供应商 API Key 的凭据名' : '例如 DEEPSEEK_API_KEY' }),
             (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && usesOwnKey && h('div', { className: 'dshal-cred' },
               h('div', { className: 'dshal-credhead' },
-                h('span', { className: 'dshal-check' }, credential?.configured ? '凭据已配置' : '凭据未配置'),
+                h('span', { className: 'dshal-check' }, requiresControlKey ? controlKeySummary : credential?.configured ? '凭据已配置' : '凭据未配置'),
                 credential?.masked && h('code', { className: 'dshal-mono' }, credential.masked)),
               h('div', { className: 'dshal-credrow' },
-                field('密钥（直接写入 DSH 凭据）', secret, setSecret, null, { type: 'password', autoComplete: 'off' }),
+                field(requiresControlKey ? '控制面密钥（可选，手动保存到 DSH）' : '密钥（直接写入 DSH 凭据）', secret, setSecret, null, { type: 'password', autoComplete: 'off' }),
                 h('div', { className: 'dshal-credbtns' },
                   h('button', { type: 'button', disabled: !secret, className: 'dshal-btn', onClick: () => void submitCredential('save') }, '保存密钥'),
                   credential?.configured && h('button', { type: 'button', className: 'dshal-btn dshal-btn-text', onClick: () => void submitCredential('forget') }, '清除密钥'))),
               credentialStatus && h('p', { role: 'status', className: 'dshal-sub', 'data-tone': statusTone(credentialStatus) }, credentialStatus)),
+            requiresControlKey && h('button', { type: 'button', disabled: openDesignAuth === null, className: 'dshal-btn dshal-btn-text', onClick: () => setOpenDesignAuthAttempt(value => value + 1) }, '重新检测 Vela CLI 登录'),
             mode === 'plan' && draft.preset === 'volcengine' && h('p', { className: 'dshal-hint' }, '火山方舟需勾选「使用新的密钥」并填写「AccessKeyID:AccessKeySecret」形式的账号级凭据。'),
             mode === 'plan' && draft.preset === 'zhipu' && h('p', { className: 'dshal-hint' }, '智谱查询接口使用裸 API Key（非 Bearer）。'),
             mode === 'plan' && draft.preset === 'zhipuTeam' && h('p', { className: 'dshal-hint' }, '团队版会发送 bigmodel-organization、bigmodel-project 两个请求头，并在地址后追加 ?type=2。'),
             mode === 'plan' && draft.preset === 'zenmux' && h('p', { className: 'dshal-hint' }, 'ZenMux 直接查询你填写的 Base URL。'),
-            mode === 'plan' && draft.preset !== 'zenmux' && draft.preset !== 'volcengine' && h('p', { className: 'dshal-hint' }, '使用该供应商的 API Key 与官方地址查询套餐额度。'),
+            mode === 'plan' && draft.preset === 'openDesign' && h('div', { className: 'dshal-hint' },
+              h('p', null, '无需手动复制密钥：插件会自动复用本机官方 Vela CLI 的登录状态（已有 OpenDesign 官方登录也可识别），也支持环境变量 VELA_CONTROL_KEY；DSH 中保存的密钥优先。'),
+              h('p', null, '第一次使用请安装官方 CLI：', h('code', { className: 'dshal-mono' }, 'npm install -g @powerformer/vela-cli'), '，再运行 ', h('code', { className: 'dshal-mono' }, 'vela login'), '。'),
+              h('p', null, '无法自动检测时，可在下方手动保存控制面密钥；不能复用推理 API Key。工作区 ID 留空时自动选择默认工作区（优先个人工作区，其次首个可用工作区）。')),
+            mode === 'plan' && draft.preset !== 'zenmux' && draft.preset !== 'volcengine' && draft.preset !== 'openDesign' && h('p', { className: 'dshal-hint' }, '使用该供应商的 API Key 与官方地址查询套餐额度。'),
             mode === 'script' && h(ScriptFields, { draft, set, setDraft }),
             mode === 'api' && draft.preset === 'openrouterCredits' && h('p', { className: 'dshal-hint' }, '此接口需要 OpenRouter 管理密钥。'),
             mode === 'api' && draft.preset === 'general' && h('p', { className: 'dshal-hint' }, '请求基址 + /user/balance，读取响应中的 balance；进度条按 USD 显示。'),
@@ -1019,7 +1102,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       return { showName, values, placeholder };
     }
 
-    function dockEntries({ active, unknownService, items, showUnconfigured }) {
+    function dockEntries({ active, unknownService, items, showUnconfigured, onlyCurrentProvider = false }) {
+      if (onlyCurrentProvider && unknownService) return [];
       if (unknownService) return items.map(item => ({ kind: 'item', item }));
       if (!active) return [];
       const item = items.find(entry => entry.provider === active);
@@ -1035,6 +1119,57 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       if (provider.kind === 'script') return ['自定义脚本', host].filter(Boolean).join(' · ');
       const label = presets[provider.preset] ?? provider.preset ?? '';
       return [label || '自定义接口', host].filter(Boolean).join(' · ');
+    }
+
+    const providerFilters = [
+      { id: 'all', label: '全部' },
+      { id: 'enabled', label: '已开启' },
+      { id: 'disabled', label: '未开启' },
+      { id: 'models', label: '有模型目录' },
+    ];
+
+    function normalizeQueryText(value) {
+      return String(value ?? '').trim().toLowerCase();
+    }
+
+    function providerMatches(item, query) {
+      const needle = normalizeQueryText(query);
+      if (!needle) return true;
+      // 服务商目录用 id，总览的已配置项用 provider 作为标识；两种形状都要能按 ID 搜到。
+      const haystacks = [item?.name, item?.id, item?.provider];
+      for (const model of item?.models ?? []) {
+        haystacks.push(model?.id, model?.name);
+      }
+      return haystacks.some(value => normalizeQueryText(value).includes(needle));
+    }
+
+    function filterProviders(providers, { query = '', filter = 'all' } = {}) {
+      const list = Array.isArray(providers) ? providers : [];
+      return list.filter(item => {
+        if (!providerMatches(item, query)) return false;
+        if (filter === 'enabled') return Boolean(item?.enabled);
+        if (filter === 'disabled') return !item?.enabled;
+        if (filter === 'models') return (item?.models?.length ?? 0) > 0;
+        return true;
+      });
+    }
+
+    function providerModelHits(item, query) {
+      const needle = normalizeQueryText(query);
+      if (!needle) return [];
+      return (item?.models ?? []).filter(model => (
+        normalizeQueryText(model?.id).includes(needle) || normalizeQueryText(model?.name).includes(needle)
+      ));
+    }
+
+    function modelStateText(item) {
+      const state = item?.modelState;
+      if (state === 'failed') return '模型目录读取失败';
+      if (state === 'loading') return '正在读取模型目录';
+      if (state === 'unsupported') return '该宿主未提供模型目录';
+      if (state === 'empty') return '该服务商未公布模型';
+      const count = item?.modelCount ?? item?.models?.length ?? 0;
+      return count > 0 ? `${count} 个模型` : '模型目录未知';
     }
 
     /**
@@ -1102,22 +1237,32 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       useEffect(() => {
         let alive = true;
         let unsubscribe = () => {};
+        setActive('');
+        setUnknownService(false);
         try {
           const directory = readActiveProvider(sessionId);
           if (!directory) { setUnknownService(true); return () => {}; }
           const applySelection = selection => {
-            if (alive && selection && typeof selection.provider === 'string' && selection.provider) setActive(selection.provider);
+            if (!alive) return;
+            const provider = selection?.provider;
+            setActive(typeof provider === 'string' && provider ? provider : '');
+            setUnknownService(false);
           };
           const store = directory.store;
-          if (store && typeof store.getSnapshot === 'function') {
-            applySelection(store.getSnapshot()?.current);
-            if (typeof store.subscribe === 'function') {
-              unsubscribe = store.subscribe(() => applySelection(store.getSnapshot()?.current));
-            }
+          if (!store || typeof store.getSnapshot !== 'function' || typeof store.subscribe !== 'function') {
+            setUnknownService(true);
+            return () => { alive = false; };
           }
+          applySelection(store.getSnapshot()?.current);
+          unsubscribe = store.subscribe(() => applySelection(store.getSnapshot()?.current));
           if (typeof directory.load === 'function') {
             Promise.resolve(directory.load()).then(
-              response => applySelection(response?.current ?? response?.value?.current),
+              response => {
+                const selection = response && typeof response === 'object' && 'current' in response
+                  ? response.current
+                  : response?.value?.current;
+                if (selection !== undefined) applySelection(selection);
+              },
               () => {},
             );
           }
@@ -1149,9 +1294,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       if (!state?.enabled) return null;
       if (state.settings?.dockPosition === 'sidebar' && props?.surface !== 'sidebar') return null;
       if (state.settings?.dockPosition !== 'sidebar' && props?.surface === 'sidebar') return null;
+      const sidebar = props?.surface === 'sidebar';
       const items = state.items ?? [];
       const entries = dockEntries({
         active, unknownService, items, showUnconfigured: state.settings?.showUnconfigured !== false,
+        onlyCurrentProvider: sidebar && state.settings?.sidebarCurrentProviderOnly === true,
       });
       if (entries.length === 0) return null;
       async function refreshOne(provider) {
@@ -1177,7 +1324,6 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           window.dispatchEvent(new CustomEvent('dsh-api-limit:usage'));
         }
       }
-      const sidebar = props?.surface === 'sidebar';
       const surface = props?.surface === 'input' ? 'input' : sidebar ? 'sidebar' : 'composer';
       const fields = state.settings?.display?.fields;
       const cardStyle = state.settings?.cardStyle === 'rings' ? 'rings' : 'list';
@@ -1296,6 +1442,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const [activeTab, setActiveTab] = useState(pageTabs[0].id);
       const tabRefs = useRef({});
       const [providerId, setProviderId] = useState('');
+      const [providerQuery, setProviderQuery] = useState('');
+      const [providerFilter, setProviderFilter] = useState('all');
       const [notice, setNotice] = useState('');
       useEffect(() => {
         const controller = new AbortController();
@@ -1308,8 +1456,25 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         });
         return () => controller.abort();
       }, []);
+      // 模型目录在后台补齐：拿到目录后再合并进服务商列表，不阻塞首屏。
+      useEffect(() => {
+        const controller = new AbortController();
+        call('modelCatalog', {}, controller.signal).then(data => {
+          if (controller.signal.aborted) return;
+          const catalogs = new Map((data.catalogs ?? []).map(entry => [entry.provider, entry]));
+          setProviders(current => current.map(item => {
+            const catalog = catalogs.get(item.id);
+            if (!catalog) return item;
+            return { ...item, models: catalog.models, modelCount: catalog.modelCount, modelState: catalog.modelState };
+          }));
+        }).catch(error => {
+          if (!controller.signal.aborted) setNotice(error.message);
+        });
+        return () => controller.abort();
+      }, []);
       const provider = providers.find(item => item.id === providerId);
       const opened = providers.filter(item => item.enabled).length;
+      const visibleProviders = filterProviders(providers, { query: providerQuery, filter: providerFilter });
       const scheme = useScheme();
       ensureStyles();
       function onTabKeyDown(event, index) {
@@ -1350,6 +1515,24 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             }
             const data = await call('overview', {}, controller.signal);
             if (alive && !controller.signal.aborted) setOverview(data);
+            const catalog = await call('modelCatalog', {}, controller.signal);
+            if (alive && !controller.signal.aborted) {
+              const byId = new Map((catalog.catalogs ?? []).map(entry => [entry.provider, entry]));
+              setProviders(current => current.map(item => {
+                const entry = byId.get(item.id);
+                if (!entry) return item;
+                return { ...item, models: entry.models, modelCount: entry.modelCount, modelState: entry.modelState };
+              }));
+              setOverview(current => {
+                if (!current?.items?.length) return current;
+                const items = current.items.map(item => {
+                  const entry = byId.get(item.provider);
+                  if (!entry) return item;
+                  return { ...item, models: entry.models, modelCount: entry.modelCount, modelState: entry.modelState };
+                });
+                return { ...current, items };
+              });
+            }
           } catch (error) {
             if (alive && !controller.signal.aborted) setNotice(error.message);
           }
@@ -1391,14 +1574,39 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         h('section', tabPanelProps('global'), h(Settings, { onSettings: setSettings })),
         h('section', tabPanelProps('providers'),
           h(Section, { title: '模型服务商', sub: '点选一个服务商配置额度查询；未开启的不参与对话额度显示。' },
-            h('div', { className: 'dshal-providers' }, providers.map(item => h('button', {
-              key: item.id, type: 'button', className: 'dshal-provider', 'aria-selected': item.id === providerId,
-              onClick: () => { setProviderId(item.id); setNotice(''); },
-            },
-              h('span', { className: 'dshal-provider-top' },
-                h('span', { className: 'dshal-provider-name' }, item.name),
-                h('span', { className: 'dshal-dot', 'data-on': item.enabled })),
-              h('span', { className: 'dshal-provider-sum' }, item.enabled ? routeSummary(item) : '未开启额度查询')))),
+            h('div', { className: 'dshal-searchbar' },
+              h('label', { className: 'dshal-field' },
+                h('span', { className: 'dshal-label' }, '搜索服务商或模型'),
+                h('input', {
+                  className: 'dshal-input', type: 'search', value: providerQuery,
+                  placeholder: '按服务商名、ID 或模型名筛选',
+                  'aria-label': '搜索模型服务商或模型',
+                  onChange: event => setProviderQuery(event.target.value),
+                })),
+              h('div', { className: 'dshal-tabs', role: 'group', 'aria-label': '服务商筛选' },
+                providerFilters.map(item => h('button', {
+                  key: item.id, type: 'button', 'aria-pressed': providerFilter === item.id,
+                  className: 'dshal-tab', onClick: () => setProviderFilter(item.id),
+                }, item.label)))),
+            h('p', { className: 'dshal-sub' },
+              `显示 ${visibleProviders.length} / ${providers.length} 个服务商${providerQuery ? `（搜索：${providerQuery}）` : ''}`),
+            visibleProviders.length === 0
+              ? h('p', { className: 'dshal-sub' }, providers.length === 0 ? '尚未发现可用的模型服务商。' : '没有匹配的服务商，请调整搜索词或筛选条件。')
+              : h('div', { className: 'dshal-providers' }, visibleProviders.map(item => {
+                const hits = providerModelHits(item, providerQuery);
+                return h('button', {
+                  key: item.id, type: 'button', className: 'dshal-provider', 'aria-selected': item.id === providerId,
+                  onClick: () => { setProviderId(item.id); setNotice(''); },
+                },
+                  h('span', { className: 'dshal-provider-top' },
+                    h('span', { className: 'dshal-provider-name' }, item.name),
+                    h('span', { className: 'dshal-dot', 'data-on': item.enabled })),
+                  h('span', { className: 'dshal-provider-sum' }, item.enabled ? routeSummary(item) : '未开启额度查询'),
+                  h('span', { className: 'dshal-provider-sum' }, modelStateText(item)),
+                  hits.length > 0 && h('span', { className: 'dshal-provider-models' },
+                    hits.slice(0, 3).map(model => h('span', { key: model.id, className: 'dshal-chip' }, model.name || model.id)),
+                    hits.length > 3 && h('span', { className: 'dshal-chip' }, `+${hits.length - 3}`)));
+              })),
             provider && h(Route, { key: provider.id, provider, plans, settings }))),
         h(SupportFooter));
     }
@@ -1406,7 +1614,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
     return {
       inject: ['slots'],
       __testing: {
-        Route, ScriptFields, HistoryPanel, Overview, barText, chipView, cardMetrics, cardRings, formatMetricValue, visibleValues, bucketOf, fieldOrder, dockEntries, routeSummary,
+        Route, ScriptFields, HistoryPanel, Overview, barText, chipView, cardMetrics, cardRings, formatMetricValue, visibleValues, bucketOf, fieldOrder, dockEntries, routeSummary, selectPlanPreset,
+        filterProviders, providerMatches, providerModelHits, providerFilters, modelStateText, normalizeQueryText,
         COLLAPSED_CARDS_KEY, parseCollapsedCards, readCollapsedCards, writeCollapsedCards, toggleCollapsedCard,
         dockLabel, styles, STYLE_VERSION, ensureStyles,
         readCurrentSessionId, readInputDockHost, subscribeDockHost, slotVisible, QuotaDock, InputDock, ComposerDock, SidebarDock,

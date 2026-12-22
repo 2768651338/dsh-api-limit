@@ -43,6 +43,94 @@ function windowName(item, fallback) {
   return typeof raw === 'string' && raw.length <= 40 ? raw : fallback;
 }
 
+const OPEN_DESIGN_API = 'https://amr-api.open-design.ai/api/v1';
+const OPEN_DESIGN_WORKSPACE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+function workspaceDuration(seconds) {
+  if (seconds % 86400 === 0) return `${seconds / 86400} 天窗口`;
+  if (seconds % 3600 === 0) return `${seconds / 3600} 小时窗口`;
+  if (seconds % 60 === 0) return `${seconds / 60} 分钟窗口`;
+  return `${seconds} 秒窗口`;
+}
+
+// OpenDesign's control plane reports independent, simultaneous credit pools. The
+// counts are decimal strings (often beyond Number.MAX_SAFE_INTEGER), so take the
+// ratio in BigInt before converting the bounded percentage.
+export function parseOpenDesignPreflight(data, workspaceId) {
+  if (!workspaceId || !OPEN_DESIGN_WORKSPACE.test(workspaceId)) throw new QueryError('invalidWorkspaceId');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  // The control-plane HTTP route wraps the preflight in a `preflight` field;
+  // the CLI prints the same object without the envelope.
+  const payload = data.preflight && typeof data.preflight === 'object' && !Array.isArray(data.preflight)
+    ? data.preflight : data;
+  const scope = payload.workspaceId;
+  const plan = payload.codingPlan && typeof payload.codingPlan === 'object' && !Array.isArray(payload.codingPlan)
+    ? payload.codingPlan : payload;
+  if ((scope !== undefined && scope !== workspaceId)
+    || (plan.workspaceId !== undefined && plan.workspaceId !== workspaceId)) return null;
+  if (typeof plan.eligible !== 'boolean' || !Array.isArray(plan.windows) || plan.windows.length > 32) return null;
+  if (!plan.eligible) {
+    if (plan.windows.length > 0) return null;
+    throw new QueryError('noActivePlan', 400);
+  }
+  if (plan.windows.length === 0) return null;
+
+  const seenPolicies = new Set();
+  const seenLabels = new Set();
+  const tiers = [];
+  for (const row of plan.windows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)
+      || typeof row.policyId !== 'string' || row.policyId.length === 0 || row.policyId.length > 128
+      || seenPolicies.has(row.policyId)
+      || !Number.isSafeInteger(row.durationSeconds) || row.durationSeconds <= 0
+      || !['usedCredits', 'remainingCredits', 'limitCredits'].every(key => typeof row[key] === 'string' && /^\d{1,80}$/.test(row[key]))) return null;
+    seenPolicies.add(row.policyId);
+    const remaining = BigInt(row.remainingCredits);
+    const limit = BigInt(row.limitCredits);
+    // The upstream contract bounds remaining by the window limit. It does not
+    // promise that remaining is exactly limit minus used (adjustments/bonus
+    // credits may make the three counters non-additive), so show remaining /
+    // limit and do not discard an otherwise valid preflight.
+    if (limit <= 0n || remaining > limit) return null;
+    let resetAt;
+    if (row.resetsAt != null) {
+      resetAt = iso(row.resetsAt);
+      if (!resetAt) return null;
+    }
+    const base = workspaceDuration(row.durationSeconds);
+    const label = seenLabels.has(base) ? `${base} · ${row.policyId}`.slice(0, 40) : base;
+    seenLabels.add(base);
+    const value = Number((remaining * 100000n) / limit) / 1000;
+    tiers.push({ duration: row.durationSeconds, metric: percent(label, value, resetAt) });
+  }
+  tiers.sort((left, right) => left.duration - right.duration);
+  return { metrics: tiers.map(item => item.metric) };
+}
+
+function openDesignWorkspace(value) {
+  if (typeof value !== 'string' || !OPEN_DESIGN_WORKSPACE.test(value)) throw new QueryError('invalidWorkspaceId');
+  return value;
+}
+
+// The control plane publishes the caller's accessible workspaces as `{ items }`.
+// Match the official daemon's default selection: active membership on an active
+// workspace, preferring the personal workspace and otherwise the first entry.
+// A malformed directory is never guessed at, so an unrelated bad row does not
+// silently turn into a different workspace's quota.
+export function selectOpenDesignWorkspace(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.items)) return null;
+  const candidates = [];
+  for (const item of data.items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)
+      || typeof item.workspaceId !== 'string' || !OPEN_DESIGN_WORKSPACE.test(item.workspaceId)
+      || !['personal', 'team'].includes(item.workspaceType)
+      || !['active', 'removed'].includes(item.memberStatus)
+      || !['active', 'billing_past_due', 'locked', 'deleting', 'deleted'].includes(item.lifecycleState)) return null;
+    if (item.memberStatus === 'active' && item.lifecycleState === 'active') candidates.push(item);
+  }
+  return (candidates.find(item => item.workspaceType === 'personal') ?? candidates[0])?.workspaceId ?? null;
+}
+
 export const PLAN_PRESETS = {
   kimi: {
     label: 'Kimi For Coding', category: 'tokenPlan', auth: 'bearer',
@@ -224,10 +312,18 @@ export const PLAN_PRESETS = {
       return metrics.length ? { metrics } : null;
     },
   },
+  openDesign: {
+    label: 'OpenDesign', category: 'tokenPlan', auth: 'controlKey', workspace: true,
+    url: '',
+    parse(data, fetchJson, query) {
+      return parseOpenDesignPreflight(data, query.workspaceId);
+    },
+  },
 };
 
 export const PLAN_LIST = Object.entries(PLAN_PRESETS).map(([id, item]) => ({
   id, label: item.label, needsUrl: Boolean(item.needsUrl), needsIds: Boolean(item.team),
+  needsWorkspace: Boolean(item.workspace),
 }));
 
 function volcengineHeaders(url, credential) {
@@ -257,6 +353,9 @@ function volcengineHeaders(url, credential) {
 export function planTarget(preset, query = {}) {
   const plan = PLAN_PRESETS[preset];
   if (!plan) throw new QueryError('invalidQuery');
+  if (plan.auth === 'controlKey') {
+    return `${OPEN_DESIGN_API}/workspaces/${encodeURIComponent(openDesignWorkspace(query.workspaceId))}/billing/preflight`;
+  }
   const target = plan.needsUrl ? query.url : plan.url;
   if (typeof target !== 'string' || target === '') throw new QueryError('invalidEndpoint');
   return plan.team ? `${target}?type=2` : target;
@@ -264,6 +363,9 @@ export function planTarget(preset, query = {}) {
 
 export function planHeaders(preset, credential, query = {}) {
   const plan = PLAN_PRESETS[preset];
+  if (plan.auth === 'controlKey') {
+    return { Authorization: `Bearer ${credential}`, 'x-vela-workspace-id': openDesignWorkspace(query.workspaceId) };
+  }
   if (plan.auth === 'volcengine') return volcengineHeaders(query.url, credential);
   if (plan.auth === 'raw') {
     const headers = { Authorization: credential, 'Content-Type': 'application/json', 'Accept-Language': 'en-US,en' };
@@ -276,10 +378,10 @@ export function planHeaders(preset, credential, query = {}) {
   return { Authorization: `Bearer ${credential}` };
 }
 
-export async function parsePlan(preset, data, fetchJson) {
+export async function parsePlan(preset, data, fetchJson, query = {}) {
   const parser = preset === 'zhipuTeam' ? PLAN_PRESETS.zhipu.parse : PLAN_PRESETS[preset]?.parse;
   if (!parser) throw new QueryError('invalidQuery');
-  const parsed = await parser(data, fetchJson);
+  const parsed = await parser(data, fetchJson, query);
   if (!parsed) throw new QueryError('invalidResponse', 502);
   const resetAt = parsed.metrics.map(item => item.resetAt).filter(Boolean).sort().at(0);
   return { ...parsed, resetAt };
@@ -301,6 +403,13 @@ export function normalizePlan(input) {
     if (!/^[A-Za-z0-9._:-]{1,128}$/.test(projectId)) throw new QueryError('invalidProject');
     return { kind: 'plan', preset, ref, orgId, projectId };
   }
+  if (plan.workspace) {
+    const rawWorkspace = input.workspaceId ?? '';
+    if (typeof rawWorkspace !== 'string') throw new QueryError('invalidWorkspaceId');
+    const workspaceId = rawWorkspace.trim();
+    if (workspaceId && !OPEN_DESIGN_WORKSPACE.test(workspaceId)) throw new QueryError('invalidWorkspaceId');
+    return { kind: 'plan', preset, ref, workspaceId };
+  }
   if (!plan.needsUrl) return { kind: 'plan', preset, ref };
   const rawUrl = typeof input.url === 'string' ? input.url : '';
   if (rawUrl.length > 2048) throw new QueryError('invalidEndpoint');
@@ -308,18 +417,33 @@ export function normalizePlan(input) {
   return { kind: 'plan', preset, ref, url: endpoint(rawUrl.trim()).href };
 }
 
-export async function queryPlan(query, credential, parentSignal, timeoutMs = 12_000) {
-  const url = planTarget(query.preset, query);
-  endpoint(url, true);
+export async function queryPlan(query, credential, parentSignal, timeoutMs = 12_000, httpGet = readJson) {
+  const plan = PLAN_PRESETS[query.preset];
+  if (!plan) throw new QueryError('invalidQuery');
   if (!credential || !credentialPattern.test(credential)) throw new QueryError('missingCredential');
-  const headers = planHeaders(query.preset, credential, query);
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline;
-  const fetchJson = next => readJson(endpoint(next, true), headers, signal);
   try {
-    const data = await readJson(endpoint(url, true), { Accept: 'application/json', 'Accept-Encoding': 'identity', ...headers }, signal);
-    return { ...(await parsePlan(query.preset, data, fetchJson)), checkedAt: new Date().toISOString() };
+    let effectiveQuery = query;
+    if (plan.auth === 'controlKey' && (typeof query.workspaceId !== 'string' || !query.workspaceId)) {
+      const directory = await httpGet(endpoint(`${OPEN_DESIGN_API}/workspaces`, true), {
+        Accept: 'application/json', 'Accept-Encoding': 'identity', Authorization: `Bearer ${credential}`,
+      }, signal);
+      const workspaceId = selectOpenDesignWorkspace(directory);
+      if (!workspaceId) throw new QueryError('workspaceUnavailable', 502);
+      effectiveQuery = { ...query, workspaceId };
+    }
+    const url = planTarget(query.preset, effectiveQuery);
+    endpoint(url, true);
+    const headers = planHeaders(query.preset, credential, effectiveQuery);
+    const fetchJson = next => httpGet(endpoint(next, true), headers, signal);
+    const data = await httpGet(endpoint(url, true), { Accept: 'application/json', 'Accept-Encoding': 'identity', ...headers }, signal);
+    return { ...(await parsePlan(query.preset, data, fetchJson, effectiveQuery)), checkedAt: new Date().toISOString() };
   } catch (error) {
+    if (plan.auth === 'controlKey' && error instanceof QueryError && error.code === 'upstreamStatus'
+      && [401, 403, 404].includes(error.upstreamStatus)) {
+      throw new QueryError('openDesignAccessDenied', 502, error.upstreamStatus);
+    }
     if (error instanceof QueryError) throw error;
     if (deadline.aborted) throw new QueryError('timeout', 504);
     if (parentSignal?.aborted) throw new QueryError('cancelled', 408);

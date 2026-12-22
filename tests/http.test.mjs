@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { apply } from '../index.js';
 import { normalizePlan, parsePlan } from '../plans.js';
@@ -46,8 +49,10 @@ function memoryStorage(initial = {}, initialSnapshots = {}) {
 function stubHttps(t, respond) {
   const original = https.request;
   let calls = 0;
+  const requests = [];
   https.request = (url, options, callback) => {
     calls += 1;
+    requests.push({ url: String(url), headers: options?.headers ?? {} });
     const outgoing = new EventEmitter();
     outgoing.end = () => {
       queueMicrotask(() => {
@@ -64,10 +69,28 @@ function stubHttps(t, respond) {
     https.request = original;
     syncBuiltinESMExports();
   });
-  return { calls: () => calls };
+  return { calls: () => calls, requests };
 }
 
-function harness({ config = {}, inherited, credential, configurable, settings, storage } = {}) {
+function useVelaEnvironment(t, { key, config } = {}) {
+  const previousKey = process.env.VELA_CONTROL_KEY;
+  const previousHome = process.env.AMR_HOME;
+  const home = mkdtempSync(join(tmpdir(), 'dsh-api-limit-http-vela-'));
+  process.env.AMR_HOME = home;
+  if (key === undefined) delete process.env.VELA_CONTROL_KEY;
+  else process.env.VELA_CONTROL_KEY = key;
+  if (config !== undefined) writeFileSync(join(home, 'config.json'), JSON.stringify(config));
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.VELA_CONTROL_KEY;
+    else process.env.VELA_CONTROL_KEY = previousKey;
+    if (previousHome === undefined) delete process.env.AMR_HOME;
+    else process.env.AMR_HOME = previousHome;
+    rmSync(home, { recursive: true, force: true });
+  });
+  return home;
+}
+
+function harness({ config = {}, inherited, credential, configurable, settings, storage, models, providers } = {}) {
   const store = { config: structuredClone(config), handler: undefined, secrets: new Map(), warnings: [], dispose: undefined };
   const ctx = {
     fiber: { entry: { id: 'api-limit' } },
@@ -96,8 +119,9 @@ function harness({ config = {}, inherited, credential, configurable, settings, s
       },
     },
     llm: {
-      listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],
+      listProviders: () => providers ?? [{ id: 'deepseek', name: 'DeepSeek' }],
       listConfigurableProviders: () => configurable ?? [{ provider: 'deepseek', displayName: 'DeepSeek', nativeAuth: { env: ['DEEPSEEK_API_KEY'], oauth: false } }],
+      ...(models ? { listModels: provider => models(provider) } : {}),
     },
     get: name => {
       if (name === 'settings') return settings ? { describe: () => settings } : undefined;
@@ -130,16 +154,21 @@ test('providers action returns token plan list, reusable credential names and de
   const app = harness();
   const { status, body } = await app.call({ action: 'providers' });
   assert.equal(status, 200);
-  assert.equal(body.plans.length, 10);
+  assert.equal(body.plans.length, 11);
+  assert.deepEqual(body.plans.find(plan => plan.id === 'openDesign'), {
+    id: 'openDesign', label: 'OpenDesign', needsUrl: false, needsIds: false, needsWorkspace: true,
+  });
   assert.deepEqual(body.providers, [{
     id: 'deepseek', name: 'DeepSeek', refs: ['DEEPSEEK_API_KEY'],
     enabled: false, kind: '', preset: '', url: '', reuseUrl: '',
+    models: [], modelCount: 0, modelState: 'unsupported',
   }]);
   assert.deepEqual(body.settings, {
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
     historyRetentionDays: 30,
     showUnconfigured: true,
     dockPosition: 'auto',
+    sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
@@ -173,7 +202,46 @@ test('providers marks which providers have balance queries enabled', async () =>
   assert.deepEqual(body.providers[0], {
     id: 'deepseek', name: 'DeepSeek', refs: ['DEEPSEEK_API_KEY'],
     enabled: true, kind: 'plan', preset: 'kimi', url: '', reuseUrl: '',
+    models: [], modelCount: 0, modelState: 'unsupported',
   });
+});
+
+test('the model catalog exposes provider models and survives a failing provider', async () => {
+  const app = harness({
+    providers: [{ id: 'deepseek', name: 'DeepSeek' }, { id: 'broken', name: 'Broken' }],
+    models: async provider => {
+      if (provider === 'broken') throw new Error('provider offline');
+      return [
+        { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+        { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+        { id: 'deepseek-chat', name: 'duplicate' },
+        { name: 'missing id' },
+      ];
+    },
+  });
+  const catalog = await app.call({ action: 'modelCatalog' });
+  assert.equal(catalog.status, 200);
+  const entry = catalog.body.catalogs.find(item => item.provider === 'deepseek');
+  assert.deepEqual(entry.models, [
+    { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+    { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+  ]);
+  assert.equal(entry.modelCount, 2);
+  assert.equal(entry.modelState, 'ready');
+  const broken = catalog.body.catalogs.find(item => item.provider === 'broken');
+  assert.deepEqual(broken.models, []);
+  assert.equal(broken.modelState, 'failed');
+});
+
+test('a provider without a model catalog never breaks the provider list', async () => {
+  const app = harness();
+  const { status, body } = await app.call({ action: 'providers' });
+  assert.equal(status, 200);
+  assert.equal(body.providers[0].modelState, 'unsupported');
+  assert.deepEqual(body.providers[0].models, []);
+  const catalog = await app.call({ action: 'modelCatalog' });
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(catalog.body.catalogs[0].models, []);
 });
 
 test('script queries are validated, stored and reported as enabled', async () => {
@@ -215,6 +283,7 @@ test('overview lists only configured providers and starts without cached values'
   const filled = await app.call({ action: 'overview' });
   assert.deepEqual(filled.body.items, [{
     provider: 'deepseek', name: 'DeepSeek', kind: 'plan', preset: 'kimi', result: null,
+    models: [], modelCount: 0, modelState: 'unsupported',
     history: [],
     alert: { balanceThreshold: null, balanceUnit: '', planPercent: null },
     triggeredAlerts: [],
@@ -226,6 +295,7 @@ test('overview lists only configured providers and starts without cached values'
     historyRetentionDays: 30,
     showUnconfigured: true,
     dockPosition: 'auto',
+    sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
@@ -260,6 +330,181 @@ test('trial queries return a preview without writing cache, history, or failure 
   assert.equal(storage.snapshots.size, 0);
   const overview = await app.call({ action: 'overview' });
   assert.equal(overview.body.items.length, 0, 'a draft is not a configured provider');
+  await app.dispose();
+});
+
+test('OpenDesign plan persists its workspace config and queries the preflight API with the control key', async t => {
+  const storage = memoryStorage();
+  const app = harness({
+    storage,
+    credential: { ref: 'OPENDESIGN_CONTROL_KEY', value: 'http_test_control_token' },
+  });
+  const network = stubHttps(t, {
+    preflight: {
+      schemaVersion: 1, workspaceId: 'ws_team', workspaceMemberId: 'member_1',
+      generatedAt: '2026-12-22T10:00:00Z', balanceUsd: '0', modelId: null, funding: 'coding_plan',
+      codingPlan: {
+        workspaceId: 'ws_team', generatedAt: '2026-12-22T10:00:00Z', eligible: true, tier: 'pro',
+        windows: [
+          { policyId: '5h', durationSeconds: 18000, resetMode: 'activity_triggered', usedCredits: '10', remainingCredits: '30', limitCredits: '40', windowStart: null, resetsAt: null },
+          { policyId: 'weekly', durationSeconds: 604800, resetMode: 'activity_triggered', usedCredits: '80', remainingCredits: '20', limitCredits: '100', windowStart: null, resetsAt: '2026-12-29T00:00:00Z' },
+        ],
+      },
+    },
+  });
+  const query = { kind: 'plan', preset: 'openDesign', ref: 'OPENDESIGN_CONTROL_KEY', workspaceId: 'ws_team' };
+  const saved = await app.call({ action: 'save', provider: 'deepseek', query });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.query, query);
+  assert.doesNotMatch(JSON.stringify(app.config), /http_test_control_token/);
+  const queried = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(queried.status, 200, JSON.stringify(queried.body));
+  assert.deepEqual(queried.body.result.metrics.map(item => [item.label, item.value]), [['5 小时窗口', 75], ['7 天窗口', 20]]);
+  assert.equal(network.requests.length, 1);
+  assert.equal(network.requests[0].url, 'https://amr-api.open-design.ai/api/v1/workspaces/ws_team/billing/preflight');
+  assert.equal(network.requests[0].headers.Authorization, 'Bearer http_test_control_token');
+  assert.equal(network.requests[0].headers['x-vela-workspace-id'], 'ws_team');
+  assert.deepEqual(storage.rows.get('deepseek').result.metrics.map(item => item.value), [75, 20]);
+  await app.dispose();
+});
+
+test('OpenDesign without a workspace reads the directory, selects the default, and then scopes the preflight request', async t => {
+  const app = harness({
+    storage: memoryStorage(),
+    credential: { ref: 'OPENDESIGN_CONTROL_KEY', value: 'http_test_control_token' },
+  });
+  const network = stubHttps(t, call => call === 1 ? {
+    items: [
+      { workspaceId: 'ws_team', workspaceType: 'team', memberStatus: 'active', lifecycleState: 'active' },
+      { workspaceId: 'ws_default', workspaceType: 'personal', memberStatus: 'active', lifecycleState: 'active' },
+    ],
+  } : {
+    preflight: {
+      workspaceId: 'ws_default',
+      codingPlan: {
+        workspaceId: 'ws_default', eligible: true,
+        windows: [{ policyId: '5h', durationSeconds: 18000, usedCredits: '0', remainingCredits: '7', limitCredits: '10' }],
+      },
+    },
+  });
+  const query = { kind: 'plan', preset: 'openDesign', ref: 'OPENDESIGN_CONTROL_KEY', workspaceId: '' };
+  assert.equal((await app.call({ action: 'save', provider: 'deepseek', query })).status, 200);
+  const queried = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(queried.status, 200, JSON.stringify(queried.body));
+  assert.equal(queried.body.result.metrics[0].value, 70);
+  assert.equal(network.requests.length, 2);
+  assert.equal(network.requests[0].url, 'https://amr-api.open-design.ai/api/v1/workspaces');
+  assert.equal(network.requests[0].headers.Authorization, 'Bearer http_test_control_token');
+  assert.equal(network.requests[0].headers['x-vela-workspace-id'], undefined);
+  assert.equal(network.requests[1].url, 'https://amr-api.open-design.ai/api/v1/workspaces/ws_default/billing/preflight');
+  assert.equal(network.requests[1].headers['x-vela-workspace-id'], 'ws_default');
+  await app.dispose();
+});
+
+test('OpenDesign can use VELA_CONTROL_KEY and a credential-free saved query', async t => {
+  useVelaEnvironment(t, { key: 'http_env_control_token' });
+  const storage = memoryStorage();
+  const app = harness({ storage });
+  const network = stubHttps(t, {
+    preflight: {
+      workspaceId: 'ws_team',
+      codingPlan: {
+        workspaceId: 'ws_team', eligible: true,
+        windows: [{ policyId: '5h', durationSeconds: 18000, usedCredits: '1', remainingCredits: '3', limitCredits: '4' }],
+      },
+    },
+  });
+  const saved = await app.call({
+    action: 'save', provider: 'deepseek',
+    query: { kind: 'plan', preset: 'openDesign', workspaceId: 'ws_team' },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.query, { kind: 'plan', preset: 'openDesign', ref: '', workspaceId: 'ws_team' });
+  assert.doesNotMatch(JSON.stringify(app.config), /http_env_control_token/);
+
+  const status = await app.call({ action: 'openDesignAuth' });
+  assert.equal(status.status, 200);
+  assert.deepEqual(status.body, { auth: { available: true, source: 'environment', profile: 'prod' } });
+  assert.doesNotMatch(JSON.stringify(status.body), /http_env_control_token/);
+
+  const queried = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(queried.status, 200, JSON.stringify(queried.body));
+  assert.equal(queried.body.result.metrics[0].value, 75);
+  assert.equal(network.calls(), 1);
+  assert.equal(network.requests[0].headers.Authorization, 'Bearer http_env_control_token');
+  assert.equal(storage.rows.get('deepseek').result.metrics[0].value, 75);
+  await app.dispose();
+});
+
+test('OpenDesign reads the official Vela CLI login and gives a manually saved DSH key precedence', async t => {
+  useVelaEnvironment(t, {
+    config: {
+      profiles: {
+        prod: {
+          controlKey: 'http_cli_control_token',
+          runtimeKey: 'must_not_be_used',
+          pendingLogin: false,
+        },
+      },
+    },
+  });
+  const storage = memoryStorage();
+  const app = harness({ storage });
+  const network = stubHttps(t, {
+    preflight: {
+      workspaceId: 'ws_team',
+      codingPlan: {
+        workspaceId: 'ws_team', eligible: true,
+        windows: [{ policyId: 'weekly', durationSeconds: 604800, usedCredits: '1', remainingCredits: '3', limitCredits: '4' }],
+      },
+    },
+  });
+  const status = await app.call({ action: 'openDesignAuth' });
+  assert.deepEqual(status.body, { auth: { available: true, source: 'config', profile: 'prod' } });
+  assert.doesNotMatch(JSON.stringify(status.body), /http_cli_control_token|must_not_be_used/);
+
+  const query = { kind: 'plan', preset: 'openDesign', ref: 'OPENDESIGN_CONTROL_KEY', workspaceId: 'ws_team' };
+  const saved = await app.call({ action: 'save', provider: 'deepseek', query });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.query, query, 'the existing DSH credential reference remains valid');
+  assert.doesNotMatch(JSON.stringify(app.config), /http_cli_control_token/);
+  const first = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(network.requests[0].headers.Authorization, 'Bearer http_cli_control_token');
+
+  const stored = await app.call({
+    action: 'credential', op: 'save', ref: 'OPENDESIGN_CONTROL_KEY', value: 'http_stored_control_token',
+  });
+  assert.equal(stored.status, 200, JSON.stringify(stored.body));
+  assert.equal(stored.body.credential.configured, true);
+  assert.doesNotMatch(JSON.stringify(stored.body), /http_stored_control_token/);
+  const second = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(network.calls(), 2);
+  assert.equal(network.requests[1].headers.Authorization, 'Bearer http_stored_control_token');
+  assert.doesNotMatch(JSON.stringify(app.config), /http_stored_control_token|http_cli_control_token/);
+  await app.dispose();
+});
+
+test('OpenDesign reports where to get a key instead of sending an unauthenticated request', async t => {
+  useVelaEnvironment(t, {
+    config: { profiles: { prod: { controlKey: 'http_pending_control_token', pendingLogin: true } } },
+  });
+  const app = harness({ storage: memoryStorage() });
+  const network = stubHttps(t, {});
+  const saved = await app.call({
+    action: 'save', provider: 'deepseek',
+    query: { kind: 'plan', preset: 'openDesign', ref: '', workspaceId: 'ws_team' },
+  });
+  assert.equal(saved.status, 200);
+  const status = await app.call({ action: 'openDesignAuth' });
+  assert.deepEqual(status.body, { auth: { available: false, source: null, profile: null } });
+  const queried = await app.call({ action: 'query', provider: 'deepseek' });
+  assert.equal(queried.status, 400);
+  assert.equal(queried.body.error, 'openDesignCredentialMissing');
+  assert.equal(network.calls(), 0);
+  assert.doesNotMatch(JSON.stringify(queried.body), /http_pending_control_token/);
+  assert.doesNotMatch(JSON.stringify(app.config), /http_pending_control_token/);
   await app.dispose();
 });
 
@@ -544,6 +789,7 @@ test('settings are clamped and persisted', async () => {
     historyRetentionDays: 30,
     showUnconfigured: true,
     dockPosition: 'auto',
+    sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
     display: { fields: ['name', 'balance', 'h5', 'weekly', 'monthly', 'other'] },
   });
