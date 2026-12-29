@@ -2,7 +2,7 @@
 
 日期：2026-12-23（北京时间）  
 范围：本机模型用量账本、计价与区间聚合、设置页「用量与花费」、输入区快捷提示与全局显示开关。  
-交付包：`dsh-api-limit-1.7.0.tgz`（版本未发布到 npm 或 GitHub Release）。
+交付包：`dsh-api-limit-1.7.0.tgz`（已于 2026-12-30 发布到 GitHub Release `v1.7.0` 与 npm `dsh-api-limit@1.7.0`，见第 7 节）。
 
 ## 1. 本轮实现
 
@@ -61,10 +61,33 @@
 
 - 隔离 profile 未配置任何模型服务商凭据，真实宿主内没有发起模型调用，账本为空。真实宿主 E2E 验证的是安装、服务装配、客户端渲染、设置页真实操作、账本查询刷新和界面状态；**不代表**使用真实服务商凭据做了在线账单对账，也未验证真实流式 `usage` 账单。流式事件捕获与有数据时的图表/胶囊/侧栏展示由自动化测试覆盖。
 - 界面金额为内置参考价估算值，不是服务商实际账单；不能替代第三方结算。
-- 未发布 npm、未推送 GitHub、未创建 Release 或标签；未改动用户主桌面 profile 的安装与真实账号数据。
+- 本文件第 1–6 节记录的是 2026-12-23 完成验收时的状态（当时未发布 npm、未推送 GitHub、未创建 Release 或标签）；发布结果见第 7 节。未改动用户主桌面 profile 的安装与真实账号数据。
 
 ## 6. 清理结果
 
 - 已停止本轮自建的隔离宿主进程（包括最终验收后的 `DSH NEXT.exe` PID 48436），确认 `127.0.0.1:53115` 释放；未终止用户既有桌面宿主（`127.0.0.1:51015`）。
 - 已确认本轮无头 Edge 测试进程与 CDP 9224 残留，再删除本轮自建临时验收目录 `E:\dsh\Workspace\dsh-api-limit-e2e\e2e2`（含隔离 `home`、浏览器 profile、验证脚本、报告与截图）；删除后 `Test-Path` 为 False。
 - 测试报告中的报告、截图、脚本、日志仅作临时证据，不进入仓库或 npm 包；最终仅保留本验收文档与项目根目录的最终 tgz。仓库原有未跟踪的 `.production/` 旧资产未动。
+
+## 7. 推送、Release 与 npm 发布核验（2026-12-30）
+
+### 发布范围与提交
+
+- 将工作树中 1.6.0（提交 `61d2499`：OpenDesign、搜索与多服务商用量预览）及 1.7.0 改动按明确路径暂存并打包提交 `de631e44235418d464b6e15df810824ee18702d4`；仓库原有未跟踪 `.production/`、本地 `dsh-api-limit-*.tgz` 与 `.dsh-code-index/` 未入库。暂存前将 Windows 工作树的 CRLF 规范化为 LF 后写入索引，与仓库既有 LF 约定一致。
+- 推送前检测到 `git push` 报 `could not read Username`（`gh auth status` 正常但本仓缺少 HTTPS 凭据助手）；参照同级仓 `tokenView` / `track-meet-display` 的设置，仅在本仓配置 `credential.helper=wincred`，随后 `git push origin refs/heads/main:refs/heads/main` 退出码 0。远端 `refs/heads/main` 读回为 `de631e44235418d464b6e15df810824ee18702d4`，`git rev-list --left-right --count origin/main...main` 为 `0 0`。
+
+### GitHub Release
+
+- Release：https://github.com/2768651338/dsh-api-limit/releases/tag/v1.7.0 ，`isDraft=false`、`isPrerelease=false`、Latest；标签 `v1.7.0` 指向发布提交 `de631e44235418d464b6e15df810824ee18702d4`。
+- 资产：`dsh-api-limit-1.7.0.tgz`（96,660 字节，SHA-256 `de7a49af9433d54af323124d870f4941abcedba87e41cdf48dda6acca66a5cd2`，state=uploaded）与 `SHA256SUMS`（90 字节，LF 换行）。将两项资产从 Release 下载回 `E:\dsh\Workspace\dsh-api-limit-release\verify` 后执行 `sha256sum -c SHA256SUMS`，结果 `dsh-api-limit-1.7.0.tgz: OK`。
+
+### npm 发布与 registry 读回
+
+- 原有 40 字符 `//registry.npmjs.org/:_authToken` 请求 `/-/whoami` 返回 401；执行 `npm login --auth-type=web --registry=https://registry.npmjs.org/` 后 `/-/whoami` 返回 200（`txc2768651338`）。
+- `npm publish --ignore-scripts --access public` 触发网页 2FA，完成浏览器授权后返回 `+ dsh-api-limit@1.7.0`。registry 读回 `version=1.7.0`、`dist.shasum=351c2ee2430478d8c705085a1de03d7045401da2`、`dist.integrity=sha512-X5LPQEmU5dMHS5DlZ0vbA3kb4lew1K23wlvDMexWSOEiBdMCTm4ZK4gPDYXJAdmZz40OH8ebJnM6JoKwCotLVA==`。
+- 从 `https://registry.npmjs.org/dsh-api-limit/-/dsh-api-limit-1.7.0.tgz` 下载回抽：96,660 字节、SHA-256 `de7a49af9433d54af323124d870f4941abcedba87e41cdf48dda6acca66a5cd2`，与 GitHub Release 资产及项目根目录交付包逐字节一致；15 个归档文件包含双份 README、`usage.js`、`docs/usage.md` 与 `locale/*.json`，不含本地 `.tgz`、旧校验和或 `.production/`。解包后对 `index.js`、`client.js`、`providers.js`、`plans.js`、`usage.js`、`vela-auth.js` 执行 `node --check` 全部通过。
+
+### 验证边界与清理
+
+- 本轮发布只做源码、归档、registry 与远端引用核验；未改动用户主桌面 profile 的安装与真实账号数据，也未以真实服务商凭据做在线账单对账（真实宿主 E2E 边界同第 5 节）。
+- 发布过程临时文件集中在 `E:\dsh\Workspace\dsh-api-limit-release`（Release 说明与下载回读校验目录），不进入仓库或 npm 包；用户可见终端 `npm-publish` 在 publish 完成后仍保持空闲 shell，已关闭。
