@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
+import { createUsageLedger } from '../usage.js';
 
 const profile = process.env.DSH_PROFILE_DIR ?? 'E:/dsh/profiles/desktop';
 const hasReact = existsSync(`${profile}/node_modules/react/package.json`);
@@ -216,7 +217,7 @@ render('client only requests the slots service', async () => {
 render('action colors stay readable in both themes without inheriting the near-white host brand', async () => {
   const { mod } = await load();
   const { styles, STYLE_VERSION } = mod.__testing;
-  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.7');
+  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.8');
   const action = cssToken(styles, 'action');
   const hover = cssToken(styles, 'action-hover');
   const active = cssToken(styles, 'action-active');
@@ -823,4 +824,77 @@ render('the overview preview and the provider panel both expose a search field',
   const page = renderToStaticMarkup(react.createElement(react.Fragment, null,
     react.createElement(mod.__testing.Overview, { overview: { items: [], configuredProviders: [] } })));
   assert.match(page, /尚无已配置服务商/);
+});
+
+render('usage panel renders priced and unpriced calls, a 12-week heat grid and the price disclosure', async () => {
+  const realReact = profileRequire('react');
+  const { renderToStaticMarkup } = profileRequire('react-dom/server');
+  const at = Date.parse('2026-12-23T04:00:00Z'); // 12:00 Beijing, off-peak and today's date
+  const ledger = createUsageLedger({ now: () => at });
+  ledger.record({
+    atMs: at - 3_600_000, provider: 'deepseek', model: 'deepseek-v4.1-flash-eco-1214', sessionId: 'session-1234567890abcdef',
+    usage: { inputTokens: 2_000, outputTokens: 500, cacheReadTokens: 8_000, cacheWriteTokens: 1_000, reasoningTokens: 150 },
+  });
+  ledger.record({
+    atMs: at - 60_000, provider: 'openai', model: 'gpt-4.1', sessionId: '',
+    usage: { inputTokens: 1_000, outputTokens: 200 },
+  });
+  const data = ledger.snapshot('7d', at);
+  assert.equal(data.totals.range.calls, 2);
+  assert.equal(data.totals.range.unpricedCalls, 1);
+  let index = 0;
+  const values = ['7d', data, '', false, 0, 'tokens', 'models', false, false];
+  const fakeReact = {
+    ...realReact,
+    useState(initial) {
+      const value = values[index++];
+      return [value === undefined ? (typeof initial === 'function' ? initial() : initial) : value, () => {}];
+    },
+    useEffect() {},
+  };
+  const { mod } = await load({}, fakeReact);
+  const markup = renderToStaticMarkup(realReact.createElement('div', null, mod.__testing.UsagePanel()));
+  assert.match(markup, /估算花费 · 近 7 天/);
+  assert.match(markup, /总 Token/);
+  assert.match(markup, /调用次数/);
+  assert.match(markup, /缓存命中率/);
+  assert.match(markup, /有 1 次调用未匹配内置价目/);
+  assert.match(markup, /dshal-usage-chart/);
+  assert.match(markup, /deepseek-v4\.1-flash-eco-1214/);
+  assert.match(markup, /gpt-4\.1/);
+  assert.match(markup, /deepseek-v4-flash-vision-exp/);
+  assert.match(markup, /缓存写入按缓存命中价/);
+  assert.equal((markup.match(/class="dshal-heat-cell"/g) ?? []).length, 84);
+  const heatMonths = markup.match(/class="dshal-heat-months"[^>]*>(.*?)<\/div>/)?.[1] ?? '';
+  assert.deepEqual([...heatMonths.matchAll(/<span[^>]*>([^<]+)<\/span>/g)].map(match => match[1]), ['10月', '11月', '12月']);
+  assert.equal((markup.match(/class="dshal-usage-col"/g) ?? []).length, 7);
+  assert.doesNotMatch(markup, /undefined|NaN/);
+});
+
+render('usage panel loading state is explicit and the quick pill renders in composer and sidebar styles', async () => {
+  const { react, mod } = await load();
+  const { renderToStaticMarkup } = profileRequire('react-dom/server');
+  const { UsagePanel, UsagePill } = mod.__testing;
+  const loading = renderToStaticMarkup(react.createElement(UsagePanel));
+  assert.match(loading, /正在读取本机账本/);
+  assert.match(loading, /刷新中/);
+
+  const brief = {
+    today: { calls: 2, tokens: 11_250, pricedCalls: 1, unpricedCalls: 1, costCny: 0.05 },
+    last: { priced: true, cny: 0.03, model: 'deepseek-v4.1-flash-eco-1214', sessionId: 's1' },
+  };
+  const chip = renderToStaticMarkup(react.createElement(UsagePill, { brief }));
+  assert.match(chip, /class="dshal-dock-chip dshal-usage-chip"/);
+  assert.match(chip, /用量花费/);
+  assert.match(chip, /0\.05/);
+  assert.match(chip, /deepseek-v4\.1-flash-eco-1214/);
+  assert.match(chip, /aria-label="用量与花费。[^"]*点击刷新"/);
+  const card = renderToStaticMarkup(react.createElement(UsagePill, { brief, sidebar: true }));
+  assert.match(card, /dshal-dock-card dshal-usage-card/);
+  assert.match(card, /今日估算/);
+  const unpriced = renderToStaticMarkup(react.createElement(UsagePill, {
+    brief: { today: { ...brief.today, pricedCalls: 0, costCny: 0 }, last: { priced: false, cny: 0, model: 'gpt-4.1' } },
+  }));
+  assert.match(unpriced, /未计价/);
+  assert.equal(renderToStaticMarkup(react.createElement(UsagePill, { brief: { today: { calls: 0 }, last: null } })), '');
 });

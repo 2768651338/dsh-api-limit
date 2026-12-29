@@ -15,19 +15,41 @@ import { normalizeQuery } from '../providers.js';
 function memoryStorage(initial = {}, initialSnapshots = {}) {
   const rows = new Map(Object.entries(initial).map(([provider, record]) => [provider, structuredClone(record)]));
   const snapshots = new Map(Object.entries(initialSnapshots).map(([key, record]) => [key, structuredClone(record)]));
+  const usageDays = new Map();
+  const usageMeta = new Map();
   return {
     rows,
     snapshots,
+    usageDays,
+    usageMeta,
     async open(spec) {
       assert.equal(spec.version, 1);
       const cacheDomain = spec.name === 'dsh_api_limit_cache';
-      assert.ok(cacheDomain || spec.name === 'dsh_api_limit_history');
+      const historyDomain = spec.name === 'dsh_api_limit_history';
+      const usageDomain = spec.name === 'dsh_api_limit_usage';
+      assert.ok(cacheDomain || historyDomain || usageDomain);
       const tableName = cacheDomain ? 'results' : 'snapshots';
       const domainRows = cacheDomain ? rows : snapshots;
-      const schema = spec.tables[tableName].valueSchema;
       return {
         table(name) {
+          if (usageDomain) {
+            assert.ok(name === 'days' || name === 'meta');
+            const domain = name === 'days' ? usageDays : usageMeta;
+            const valueSchema = spec.tables[name].valueSchema;
+            return {
+              *entries() {
+                for (const [key, record] of domain) yield [key, valueSchema.parse(record)];
+              },
+              async put(key, record) {
+                domain.set(key, structuredClone(valueSchema.parse(record)));
+              },
+              async delete(key) {
+                domain.delete(key);
+              },
+            };
+          }
           if (name !== tableName) throw new Error(`unexpected table: ${name}`);
+          const schema = spec.tables[tableName].valueSchema;
           return {
             *entries() {
               for (const [key, record] of domainRows) yield [key, schema.parse(record)];
@@ -135,6 +157,14 @@ function harness({ config = {}, inherited, credential, configurable, settings, s
     },
     on(event, handler) {
       if (event === 'dispose') store.dispose = handler;
+      if (event === 'llm/stream') {
+        store.streamHandlers ??= [];
+        store.streamHandlers.push(handler);
+        return () => {
+          const index = store.streamHandlers.indexOf(handler);
+          if (index >= 0) store.streamHandlers.splice(index, 1);
+        };
+      }
     },
   };
   apply(ctx, store.config);
@@ -167,6 +197,7 @@ test('providers action returns token plan list, reusable credential names and de
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
     historyRetentionDays: 30,
     showUnconfigured: true,
+    showUsagePill: true,
     dockPosition: 'auto',
     sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
@@ -294,6 +325,7 @@ test('overview lists only configured providers and starts without cached values'
     enabled: true, timeoutSeconds: 10, intervalMinutes: 30,
     historyRetentionDays: 30,
     showUnconfigured: true,
+    showUsagePill: true,
     dockPosition: 'auto',
     sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
@@ -788,6 +820,7 @@ test('settings are clamped and persisted', async () => {
     enabled: true, timeoutSeconds: 60, intervalMinutes: 0,
     historyRetentionDays: 30,
     showUnconfigured: true,
+    showUsagePill: true,
     dockPosition: 'auto',
     sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
@@ -795,6 +828,106 @@ test('settings are clamped and persisted', async () => {
   });
   const read = await app.call({ action: 'providers' });
   assert.deepEqual(read.body.settings, saved.body.settings);
+});
+
+test('streamed model usage is recorded once, priced without guessing and listed by the usage action', async () => {
+  const storage = memoryStorage();
+  const app = harness({ storage });
+  assert.equal(app.streamHandlers.length, 1, 'the host llm/stream listener is registered');
+  const empty = await app.call({ action: 'usage', range: '7d' });
+  assert.equal(empty.status, 200);
+  assert.equal(empty.body.usage.totals.today.calls, 0);
+  assert.equal(empty.body.usage.days.length, 7);
+  assert.equal(empty.body.usage.prices['deepseek-v4.1-flash'].peak.output, 1.2);
+  assert.equal(empty.body.usage.providerNames.deepseek, 'DeepSeek');
+
+  const handler = app.streamHandlers[0];
+  async function * upstream() {
+    yield { type: 'text', text: 'hello' };
+    yield { type: 'usage', usage: { inputTokens: 1_000_000, outputTokens: 500_000, cacheReadTokens: 250_000 } };
+  }
+  const seen = [];
+  for await (const chunk of handler(
+    { provider: 'deepseek', model: 'deepseek-v4.1-flash-eco-1214', sessionId: 'session-a' },
+    upstream,
+  )) seen.push(chunk);
+  assert.equal(seen.length, 2, 'every upstream chunk is passed through');
+  assert.deepEqual(seen[0], { type: 'text', text: 'hello' });
+  assert.equal(seen[1].type, 'usage');
+
+  async function * unpriced() {
+    yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 7 } };
+  }
+  for await (const _ of handler(
+    { provider: 'other', model: 'gpt-4.1', sessionId: 'session-b' },
+    unpriced,
+  )) { /* consume */ }
+  async function * emptyUsage() {
+    yield { type: 'text', text: 'no usage report' };
+  }
+  for await (const _ of handler({ provider: 'deepseek', model: 'deepseek-v4-pro' }, emptyUsage)) { /* consume */ }
+
+  const after = await app.call({ action: 'usage', range: '7d' });
+  assert.equal(after.status, 200);
+  const usage = after.body.usage;
+  assert.equal(usage.totals.today.calls, 2, 'only chunks carrying usage are a billable local call');
+  assert.equal(usage.totals.today.pricedCalls, 1);
+  assert.equal(usage.totals.today.unpricedCalls, 1);
+  assert.equal(usage.totals.today.tokens, 1_750_000 + 107);
+  assert.ok(usage.totals.today.costUsd > 0);
+  assert.equal(usage.totals.today.costCny, Math.round(usage.totals.today.costUsd * 7.1 * 1e10) / 1e10);
+  assert.equal(usage.models.length, 2);
+  assert.equal(usage.models.find(item => item.model === 'gpt-4.1').unpricedCalls, 1);
+  assert.equal(usage.sessions.find(item => item.sessionId === 'session-a').calls, 1);
+  assert.equal(usage.last.sessionId, 'session-b', 'the last call follows recording order, while the empty stream adds none');
+  const overview = await app.call({ action: 'overview' });
+  assert.equal(overview.body.usageBrief.today.calls, 2);
+  assert.equal(overview.body.usageBrief.day.calls, 2);
+  assert.equal(overview.body.usageBrief.day.tokens, overview.body.usageBrief.today.tokens);
+  assert.equal(overview.body.usageBrief.last.sessionId, 'session-b');
+
+  await app.dispose();
+  const restarted = harness({ storage });
+  const restored = await restarted.call({ action: 'usage', range: '7d' });
+  assert.equal(restored.body.usage.totals.today.calls, 2, 'the ledger survives a host restart');
+  assert.equal(restored.body.usage.totals.today.tokens, 1_750_107);
+  assert.equal(restored.body.usage.last.sessionId, 'session-b');
+  await restarted.dispose();
+});
+
+test('usage recording stays off while quota querying is disabled and validates ranges', async () => {
+  const app = harness({ config: { enabled: false }, storage: memoryStorage() });
+  async function * upstream() {
+    yield { type: 'usage', usage: { inputTokens: 50, outputTokens: 10 } };
+  }
+  for await (const _ of app.streamHandlers[0](
+    { provider: 'deepseek', model: 'deepseek-v4.1-flash', sessionId: 'off' }, upstream,
+  )) { /* consume */ }
+  const disabled = await app.call({ action: 'usage', range: '7d' });
+  assert.equal(disabled.body.usage.totals.today.calls, 0);
+  assert.equal(disabled.status, 200);
+  for (const range of [undefined, '7d', '30d', 'month', 'all']) {
+    const accepted = await app.call({ action: 'usage', ...(range === undefined ? {} : { range }) });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.usage.range, range ?? '7d');
+  }
+  const rejected = await app.call({ action: 'usage', range: '90d' });
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.body.error, 'invalidRequest');
+  await app.dispose();
+});
+
+test('the usage pill preference is saved without changing the existing query settings', async () => {
+  const app = harness();
+  const hidden = await app.call({ action: 'saveSettings', showUsagePill: false });
+  assert.equal(hidden.status, 200);
+  assert.equal(hidden.body.settings.showUsagePill, false);
+  assert.equal(hidden.body.settings.intervalMinutes, 30);
+  assert.equal((await app.call({ action: 'providers' })).body.settings.showUsagePill, false);
+  const kept = await app.call({ action: 'saveSettings', timeoutSeconds: 15 });
+  assert.equal(kept.body.settings.showUsagePill, false, 'omitting the field preserves the saved choice');
+  const shown = await app.call({ action: 'saveSettings', showUsagePill: true });
+  assert.equal(shown.body.settings.showUsagePill, true);
 });
 
 test('the visible field selection is validated, deduplicated and kept when omitted', async () => {

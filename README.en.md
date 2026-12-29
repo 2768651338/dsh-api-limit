@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-api-limit)](https://www.npmjs.com/package/dsh-api-limit) ![downloads](https://img.shields.io/npm/dm/dsh-api-limit) ![license](https://img.shields.io/npm/l/dsh-api-limit)
 
-Give every model provider in DeepSeek Harness its own balance / quota query, and show the result on a single line near the composer or at the bottom of the left sidebar. One query per provider, shared by all of its models, reusing the API key you already saved.
+Give every model provider in DeepSeek Harness its own balance / quota query, and keep a local ledger of each model call's token usage, call count and estimated spend. Quotas are shown on a single line near the composer or at the bottom of the left sidebar; one query per provider is shared by all of its models and reuses the API key you already saved.
 
 It ships 9 API balance presets (including a generic template, New API and Sub2API), 11 Token Plan quota presets, and a sandboxed custom-script mode for any other JSON endpoint.
 
@@ -25,6 +25,7 @@ It ships 9 API balance presets (including a generic template, New API and Sub2AP
 - **Quota history and depletion estimates**: see trends by provider and metric; a linear estimate appears only when the source matches and enough consecutive declining samples exist.
 - **Threshold alerts and a multi-provider overview**: set balance or plan-percentage thresholds and see alerts in Settings and the active provider's dock row. Values with different units stay separate.
 - **Searchable usage overview and provider catalog**: filter both the overview and the provider page by name, ID or model name; the provider page also filters by enabled state and model-catalog availability, and shows model counts and matching models.
+- **Model usage ledger and cost estimates**: observe model stream events and persist the provider-reported input, cache read, cache write, output and reasoning tokens in a local ledger. The new **Usage & Spend** settings tab shows today / this month / all-time / selected-range totals, a 12-week activity heatmap, daily trend (tokens or estimated cost), breakdowns by model, provider or session, and the built-in reference rates. Only covered DeepSeek V4 family models receive a cost estimate; every other model still counts calls and tokens and is clearly marked "unpriced" rather than guessed.
 - **Light and dark themes**: follows DSH theme variables, with weight compensation on dark backgrounds, tabular numbers and respect for the reduced-motion preference.
 
 ![Quota rows in the provider settings](assets/route-light.png)
@@ -38,11 +39,11 @@ The same card in the dark theme:
 The npm package is `dsh-api-limit`; install the current version:
 
 ```bash
-npm view dsh-api-limit version   # 1.6.0
-dsh plugin --profile <profile> add dsh-api-limit@1.6.0
+npm view dsh-api-limit version   # 1.7.0
+dsh plugin --profile <profile> add dsh-api-limit@1.7.0
 ```
 
-You can also type `dsh-api-limit` or `dsh-api-limit@1.6.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.6.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
+You can also type `dsh-api-limit` or `dsh-api-limit@1.7.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.7.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
 
 If the host asks for a restart after upgrading, restart DSH.
 
@@ -63,6 +64,19 @@ Requires DeepSeek Harness on desktop or web with a host version matching `>=0.3.
 4. Optionally choose **Try draft** to inspect the response first. It sends a real request and may count against the provider's usage, but does not save the configuration, cache or history. Save when ready; the dock line then appears near the composer: above the composer card in DS Bot's Bot mode, and under the composer card in DSH Web/Desktop and DS Bot's Agent mode.
 
 ![Dock line under the composer in DSH](assets/dock-light.png)
+
+### Model usage and estimated spend
+
+While the plugin is enabled, new model stream calls are recorded automatically without configuring a balance preset per provider. Open **Settings → 模型 API 额度 → 用量与花费** to inspect:
+
+- **Overview and ranges**: today, this month, all time and the selected range (last 7 days, last 30 days, this month, all) with calls, total tokens, cache hit rate and estimated spend. Days are bucketed in Beijing time (UTC+8).
+- **12-week heatmap and daily trend**: token activity per day plus a switchable token / estimated-cost trend.
+- **Breakdowns**: by model, provider or session, with calls, tokens, peak/off-peak calls and estimated cost. Up to 20 sessions are listed, using existing DSH session titles when available.
+- **Pricing scope and assumptions**: built-in reference prices cover five normalized DeepSeek V4 model names (`deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`, `deepseek-v4.1-flash`, `deepseek-flash`, `deepseek-v4-pro`). Uncached input, cache reads, cache writes (currently priced at the cache-read rate) and output are accounted separately; reasoning tokens are not charged twice. Peak hours are Beijing-time weekdays 09:00–12:00 and 14:00–18:00; weekends and the included 2026 public holidays use off-peak rates. USD is converted at a fixed 7.1 CNY/USD. **These are estimates, not a bill; verify real prices and holiday schedules with your provider.**
+- **Unpriced is not free**: models outside the built-in price table still add to call and token totals but are excluded from estimated cost and shown as "unpriced".
+- **Quick usage pill**: once there is usage today or earlier, a compact pill appears next to the dock line (composer area or sidebar) showing today's estimate, last-call cost and model. Click it to refresh; turn it off in global settings without stopping the ledger.
+
+The usage ledger lives in the local DSH plugin data domain `dsh_api_limit_usage`. It stores only provider IDs, model names, optional session IDs, call timestamps, token category counts and estimated cost — never prompts, answers or credentials — and sends nothing off-device. It is independent from quota history: the quota "history retention" setting does not prune usage records. Turning off the usage-query master switch stops recording new usage but leaves the existing ledger viewable. See the full [usage notes](docs/usage.md#模型用量与估算花费) (Chinese).
 
 ## Supported providers
 
@@ -98,7 +112,8 @@ Any JSON endpoint can be parsed with a script, whose returned fields map to bala
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| Enable usage query | on | When off, no requests are made and nothing is shown under the composer. |
+| Enable usage query | on | When off, no quota requests are made, no new model usage is recorded, and nothing is shown under the composer. The existing usage ledger remains viewable. |
+| Show usage & spend quick pill | on | Shows today's estimate, last-call cost and model next to the quota line; turning it off hides only the pill and keeps recording usage. |
 | Timeout (seconds) | 10 | Per-request timeout, 3–60 seconds. |
 | Auto query interval (minutes) | 30 | 0 means no automatic query; only manual queries. |
 | History retention (days) | 30 | Keep snapshots for 1–365 days; at most 500 snapshots per provider. |
@@ -167,6 +182,7 @@ Example: map an endpoint returning `{ data: { balance: 12.5 } }` to a balance.
 - The provider's API key from DSH's credential store is reused by default; "use a new key" writes a plugin-owned credential and never displays the saved value.
 - Scripts run in a `node:vm` sandbox with a 1-second timeout and code generation disabled; no access to the file system, the network or host globals.
 - The dock line renders plain text only and never injects HTML.
+- The model usage ledger stays in the local DSH plugin data domain and stores provider, model, optional session ID, call time, token counts and estimated cost only; it never stores prompts, replies or credentials.
 
 ## FAQ
 
@@ -182,6 +198,10 @@ Click "立即查询" on the provider card for the exact error. `invalidEndpoint`
 
 Saving updates configuration status and the cached display without requesting the provider. Run "立即查询" to fetch new usage, or wait for the next automatic query. Failed queries keep the last successful result and show a failure status.
 
+**Where is Usage & Spend?**
+
+Open **Settings → 模型 API 额度 → 用量与花费**. The ledger fills automatically from the next model call while the plugin is enabled; the quick pill can be hidden independently under **全局设置**. Only calls whose provider reports a useable usage chunk are counted — a provider that omits usage or a call that fails before reporting it will not appear, and costs are estimates based on the built-in table.
+
 ## Development
 
 ```bash
@@ -189,7 +209,7 @@ npm test                       # offline regression; two online tests skip by de
 DSH_API_LIMIT_LIVE=1 npm test   # also hit real endpoints
 ```
 
-Real provider credentials were not used and the browser extension was disconnected, so live balance reads and interaction E2E for the revised Settings page and dock remain unverified. The suite covers offline paths and component logic; it does not prove that this revision is running in the actual host.
+Automated regression covers offline paths, component logic, pricing and ledger math, stream `usage` event capture and unpriced-model handling. On 2026-12-23, `npm test` ran 117 tests: 115 passed, 0 failed, and 2 online TLS / DNS tests were skipped; all six entry files and `tests/usage.test.mjs` passed `node --check`. A real-host run started an isolated DSH 0.3.0-rc.3 Web host under a fresh `DSH_HOME` on drive E and installed the 1.7.0 package. Walking through **More → Settings → 模型 API 额度 → 用量与花费** passed 14/14 checks: 7-day and 30-day range switches, refresh, scrolled sections, non-duplicated month labels on the heat grid, 84 heat cells, no `undefined`/`NaN`, and no uncaught page errors. The isolated profile had no model-provider credentials, so no live model call was made there and the ledger started empty; real-provider billing reconciliation was not performed, and stream `usage` capture is covered by automated tests. Amounts shown in the UI are estimates from the built-in reference table and are not an actual invoice.
 
 Layout:
 
@@ -197,12 +217,14 @@ Layout:
 index.js              # host plugin: services, tools, settings, credentials
 providers.js          # presets, HTTP, script sandbox
 plans.js              # Token Plan presets and parsing
+usage.js              # usage ledger, range aggregation, heatmap calendar, cost estimates
 client.js             # settings page, provider cards, dock line
 cordis.patch.yml      # bundle patch
 docs/usage.md         # detailed usage notes
+tests/usage.test.mjs  # offline pricing, ledger and range tests
 ```
 
-Before publishing: `node --check index.js client.js providers.js plans.js`, `npm test`, `npm pack --ignore-scripts`, then verify the SHA-256.
+Before publishing: `node --check index.js client.js providers.js plans.js usage.js`, `npm test`, `npm pack --ignore-scripts`, then verify the SHA-256.
 
 ## License
 

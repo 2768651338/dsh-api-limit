@@ -23,10 +23,22 @@ window.__ModuleLoader__.load({
     const cardStyles = { list: '明细列表', rings: '圆圈百分比' };
     const pageTabs = [
       { id: 'overview', label: '多服务商用量总览' },
+      { id: 'usage', label: '用量与花费' },
       { id: 'global', label: '全局设置' },
       { id: 'providers', label: '模型服务商' },
     ];
-    const packageVersion = '1.6.0'; // Keep in sync with package.json when releasing.
+    const usageRanges = [
+      { id: '7d', label: '近 7 天' },
+      { id: '30d', label: '近 30 天' },
+      { id: 'month', label: '本月' },
+      { id: 'all', label: '全部' },
+    ];
+    const usageBreakdowns = [
+      { id: 'models', label: '按模型' },
+      { id: 'providers', label: '按服务商' },
+      { id: 'sessions', label: '按会话' },
+    ];
+    const packageVersion = '1.7.0'; // Keep in sync with package.json when releasing.
     const footerDictionaries = {
       'zh-CN': {
         support: '项目支持', star: '点个 Star ⭐', starAccessible: '点个 Star ⭐（在新标签页中打开）',
@@ -68,7 +80,7 @@ window.__ModuleLoader__.load({
     const DOCK_HOST_STYLE = 'style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]';
 
     const STYLE_ID = 'dsh-api-limit-style';
-    const STYLE_VERSION = 'dsh-api-limit@1.0.7';
+    const STYLE_VERSION = 'dsh-api-limit@1.0.8';
     const styles = `
 .dshal{--dshal-r:14px;--dshal-text:var(--dsw-alias-label-primary,currentColor);--dshal-muted:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 62%,transparent));--dshal-accent:var(--dsw-alias-brand-primary,#4f7cff);--dshal-action:#2563eb;--dshal-action-hover:#1d4ed8;--dshal-action-active:#1e40af;--dshal-on-action:#ffffff;--dshal-switch-off:#8e8e93;--dshal-focus:#2563eb;--dshal-ok:var(--dsw-alias-state-success-primary,#2f9e68);--dshal-warn:var(--dsw-alias-state-warn-primary,#b8860b);--dshal-err:var(--dsw-alias-state-error-primary,#cf4b4b);--dshal-idle:var(--dsw-alias-state-idle-primary,color-mix(in srgb,currentColor 45%,transparent));--dshal-s1:var(--dsw-alias-bg-layer-1,color-mix(in srgb,currentColor 4%,transparent));--dshal-s2:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 7%,transparent));--dshal-w:400;--dshal-wb:600;color:var(--dshal-text);font-weight:var(--dshal-w);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .dshal[data-scheme=dark]{--dshal-focus:#60a5fa;--dshal-w:360;--dshal-wb:560}
@@ -105,7 +117,7 @@ window.__ModuleLoader__.load({
 .dshal-tab{padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--dshal-muted);font:inherit;font-size:.84rem;cursor:pointer;transition:color .16s ease,background .18s ease}
 .dshal-tab:hover{color:var(--dshal-text)}
 .dshal-tab[aria-selected=true],.dshal-tab[aria-pressed=true]{background:color-mix(in srgb,var(--dshal-action) 22%,var(--dshal-s1));color:var(--dshal-text);box-shadow:0 1px 2px rgba(0,0,0,.14)}
-.dshal-page-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;justify-self:stretch;gap:3px;padding:4px;border-radius:12px}
+ .dshal-page-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));width:100%;justify-self:stretch;gap:3px;padding:4px;border-radius:12px}
 .dshal-page-tabs .dshal-tab{min-width:0;min-height:40px;padding:7px 9px;border-radius:9px;line-height:1.35;white-space:normal}
 .dshal-page-tabpanel{display:grid;gap:14px;min-width:0}
 .dshal-page-tabpanel[hidden]{display:none!important}
@@ -232,6 +244,87 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 .dshal-provider-models{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px;min-width:0}
 .dshal-chip{display:inline-flex;align-items:center;max-width:100%;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--dshal-text) 6%,transparent);color:var(--dshal-muted);font-size:.72rem;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dshal-provider-sum+.dshal-provider-sum{color:color-mix(in srgb,var(--dshal-muted) 78%,transparent)}
+.dshal-usage-panel{display:grid;gap:14px;min-width:0}
+.dshal-usage-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dshal-usage-meta{color:var(--dshal-muted);font-size:.78rem;line-height:1.5}
+.dshal-usage-range-note{display:flex;gap:4px 14px;flex-wrap:wrap;margin:0;color:var(--dshal-muted);font-size:.78rem;line-height:1.5}
+.dshal-usage-range-note b{font-weight:var(--dshal-wb);color:var(--dshal-text)}
+.dshal-usage-kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
+.dshal-usage-kpi{display:grid;gap:6px;align-content:start;min-width:0;padding:12px 13px;border-radius:12px;background:var(--dshal-s2)}
+.dshal-usage-kpi[data-primary=true]{background:color-mix(in srgb,var(--dshal-accent) 12%,var(--dshal-s2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dshal-accent) 28%,transparent)}
+.dshal-usage-kpi-label{color:var(--dshal-muted);font-size:.76rem;line-height:1.3}
+.dshal-usage-kpi-value{font-size:1.42rem;font-weight:var(--dshal-wb);letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
+.dshal-usage-kpi-sub{color:var(--dshal-muted);font-size:.71rem;line-height:1.55;overflow-wrap:anywhere}
+.dshal-usage-note{margin:0;padding:8px 10px;border-radius:9px;background:color-mix(in srgb,var(--dshal-warn) 10%,transparent);color:var(--dshal-warn);font-size:.78rem;line-height:1.55}
+.dshal-usage-refresh{white-space:nowrap}
+.dshal-usage-heat-layout{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.dshal-usage-heat-wrap{flex:1 1 300px;max-width:460px;min-width:0}
+.dshal-heat-months{display:grid;gap:4px;padding-left:18px;margin-bottom:5px;color:var(--dshal-muted);font-size:.68rem;line-height:1}
+.dshal-heat-months span{white-space:nowrap}
+.dshal-heat-body{display:flex;gap:4px}
+.dshal-heat-weekdays{display:grid;grid-template-rows:repeat(7,1fr);gap:4px;width:14px;color:var(--dshal-muted);font-size:.64rem;line-height:1;text-align:right}
+.dshal-heat-weekdays span{display:flex;align-items:center;justify-content:flex-end}
+.dshal-heat-grid{display:grid;grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;flex:1;min-width:0}
+.dshal-heat-cell{aspect-ratio:1;border-radius:3px;background:color-mix(in srgb,var(--dshal-text) 5%,transparent);transition:transform .12s ease}
+.dshal-heat-cell:hover{transform:scale(1.12)}
+.dshal-heat-cell[data-level="1"]{background:color-mix(in srgb,var(--dshal-accent) 24%,transparent)}
+.dshal-heat-cell[data-level="2"]{background:color-mix(in srgb,var(--dshal-accent) 44%,transparent)}
+.dshal-heat-cell[data-level="3"]{background:color-mix(in srgb,var(--dshal-accent) 68%,transparent)}
+.dshal-heat-cell[data-level="4"]{background:var(--dshal-accent)}
+.dshal-heat-cell[data-future=true]{opacity:.28}
+.dshal-usage-legend{display:flex;align-items:center;gap:4px;color:var(--dshal-muted);font-size:.72rem;white-space:nowrap}
+.dshal-heat-key{display:inline-block;width:9px;height:9px;border-radius:2px;background:color-mix(in srgb,var(--dshal-text) 5%,transparent)}
+.dshal-heat-key[data-level="1"]{background:color-mix(in srgb,var(--dshal-accent) 24%,transparent)}
+.dshal-heat-key[data-level="2"]{background:color-mix(in srgb,var(--dshal-accent) 44%,transparent)}
+.dshal-heat-key[data-level="3"]{background:color-mix(in srgb,var(--dshal-accent) 68%,transparent)}
+.dshal-heat-key[data-level="4"]{background:var(--dshal-accent)}
+.dshal-usage-heat-side{flex:1 1 200px;display:grid;gap:7px;min-width:0}
+.dshal-usage-heat-stat{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:9px;background:var(--dshal-s2);font-size:.8rem}
+.dshal-usage-heat-stat span{color:var(--dshal-muted);min-width:0}
+.dshal-usage-heat-stat b{font-weight:var(--dshal-wb);text-align:right;overflow-wrap:anywhere}
+.dshal-usage-chart{display:flex;gap:3px;align-items:stretch;min-height:150px;overflow-x:auto;padding:2px 1px 0}
+.dshal-usage-col{display:flex;flex-direction:column;flex:1 0 12px;min-width:12px;gap:5px}
+.dshal-usage-plot{display:flex;align-items:flex-end;height:112px;border-bottom:1px solid color-mix(in srgb,var(--dshal-text) 12%,transparent);padding:0 1px}
+.dshal-usage-bar{width:100%;border-radius:4px 4px 2px 2px;background:linear-gradient(180deg,color-mix(in srgb,var(--dshal-accent) 70%,#fff),var(--dshal-accent));transition:opacity .15s ease}
+.dshal-usage-col:hover .dshal-usage-bar{opacity:.75}
+.dshal-usage-axis{font-size:.66rem;line-height:1.1;color:var(--dshal-muted);white-space:nowrap;text-align:center;height:1.15em}
+.dshal-usage-empty{display:grid;gap:6px;place-items:start;padding:18px;border-radius:11px;border:1px dashed color-mix(in srgb,var(--dshal-text) 18%,transparent);color:var(--dshal-muted);font-size:.84rem;line-height:1.6}
+.dshal-usage-empty strong{color:var(--dshal-text)}
+.dshal-usage-breakdown-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--dshal-muted);font-size:.74rem}
+.dshal-usage-breakdown-legend span{display:inline-flex;align-items:center;gap:5px}
+.dshal-dot-key{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dshal-accent)}
+.dshal-dot-key[data-kind=tokens]{background:var(--dshal-ok)}
+.dshal-usage-list{display:grid;gap:2px}
+.dshal-usage-row{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid color-mix(in srgb,var(--dshal-text) 7%,transparent)}
+.dshal-usage-row:last-child{border-bottom:0;padding-bottom:0}
+.dshal-usage-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.dshal-usage-row-name{min-width:0;font-weight:var(--dshal-wb);font-size:.86rem;overflow-wrap:anywhere}
+.dshal-usage-row-sub{color:var(--dshal-muted);font-size:.74rem;font-weight:var(--dshal-w);overflow-wrap:anywhere}
+.dshal-usage-row-cost{flex:0 0 auto;font-weight:var(--dshal-wb);font-size:.86rem;white-space:nowrap}
+.dshal-usage-row-cost[data-unpriced=true]{color:var(--dshal-muted);font-weight:var(--dshal-w)}
+.dshal-usage-row-facts{display:flex;gap:4px 12px;flex-wrap:wrap;color:var(--dshal-muted);font-size:.76rem}
+.dshal-usage-row-facts b{font-weight:var(--dshal-wb);color:var(--dshal-text)}
+.dshal-usage-bars2{display:grid;gap:3px}
+.dshal-usage-bar2{display:block;height:4px;border-radius:999px;background:color-mix(in srgb,var(--dshal-text) 7%,transparent);overflow:hidden}
+.dshal-usage-bar2>span{display:block;height:100%;border-radius:inherit;background:var(--dshal-accent);opacity:.85}
+.dshal-usage-bar2[data-kind=tokens]>span{background:var(--dshal-ok)}
+.dshal-usage-expand{justify-self:start;margin-top:2px}
+.dshal-usage-notes{display:grid;gap:8px}
+.dshal-usage-notes p{margin:0;color:var(--dshal-muted);font-size:.78rem;line-height:1.65}
+.dshal-usage-prices summary{cursor:pointer;color:var(--dshal-text);font-size:.8rem;font-weight:var(--dshal-wb);padding:4px 0}
+.dshal-price-table{width:100%;border-collapse:collapse;font-size:.74rem;margin-top:6px;color:var(--dshal-text)}
+.dshal-price-table th,.dshal-price-table td{padding:6px 8px;text-align:left;border-bottom:1px solid color-mix(in srgb,var(--dshal-text) 8%,transparent);vertical-align:top;line-height:1.5}
+.dshal-price-table th{color:var(--dshal-muted);font-weight:var(--dshal-w)}
+.dshal-price-table code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.95em}
+.dshal-usage-mark{flex:0 0 auto;display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dshal-ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--dshal-ok) 16%,transparent)}
+.dshal-dock-chip.dshal-usage-chip{background:color-mix(in srgb,var(--dshal-ok) 9%,transparent)}
+.dshal-dock-chip.dshal-usage-chip:hover{background:color-mix(in srgb,var(--dshal-ok) 16%,transparent)}
+.dshal-usage-chip-tag{padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--dshal-ok) 15%,transparent);color:var(--dshal-ok);font-size:.72em;line-height:1.5;white-space:nowrap}
+.dshal-sidebar-dock .dshal-usage-card{background:color-mix(in srgb,var(--dshal-ok) 6%,var(--dshal-s1))}
+.dshal-sidebar-dock .dshal-usage-card:hover{background:color-mix(in srgb,var(--dshal-ok) 11%,var(--dshal-s2));border-color:color-mix(in srgb,var(--dshal-ok) 34%,transparent)}
+.dshal-usage-card-head{display:flex;align-items:center;gap:7px;min-width:0}
+.dshal-usage-card-head .dshal-dock-name{flex:1 1 auto;font-size:.98em;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.dshal-usage-card .dshal-dock-card-value{max-width:68%}
 @media (prefers-reduced-motion:reduce){.dshal,.dshal *{transition-duration:.01ms!important;animation-duration:.01ms!important}.dshal-dock-spinner{animation:none!important}}
 `;
 
@@ -452,6 +545,517 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       }, label)));
     }
 
+    function trimZeros(text) {
+      return text.replace(/\.?0+$/, '');
+    }
+
+    function formatInt(value) {
+      const number = Number(value);
+      return Math.round(Number.isFinite(number) ? number : 0).toLocaleString('zh-CN');
+    }
+
+    function compactNumber(value) {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number <= 0) return '0';
+      if (number >= 1e9) return `${trimZeros((number / 1e9).toFixed(2))}B`;
+      if (number >= 1e6) return `${trimZeros((number / 1e6).toFixed(2))}M`;
+      if (number >= 1e3) return `${trimZeros((number / 1e3).toFixed(number >= 1e5 ? 0 : 1))}K`;
+      return formatInt(number);
+    }
+
+    function formatCny(value) {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number <= 0) return '¥0.00';
+      if (number < 0.000001) return '<¥0.000001';
+      const digits = number >= 1 ? 2 : number >= 0.1 ? 3 : number >= 0.0001 ? 4 : 6;
+      return `¥${trimZeros(number.toFixed(digits))}`;
+    }
+
+    function formatUsd(value) {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number <= 0) return '$0.00';
+      if (number < 0.000001) return '<$0.000001';
+      const digits = number >= 1 ? 2 : number >= 0.01 ? 4 : 6;
+      return `$${trimZeros(number.toFixed(digits))}`;
+    }
+
+    function formatPercent(ratio) {
+      if (!(ratio >= 0)) return '—';
+      const percent = ratio * 100;
+      if (percent >= 10) return `${Math.round(percent)}%`;
+      if (percent >= 1) return `${trimZeros(percent.toFixed(1))}%`;
+      if (percent > 0) return `${trimZeros(percent.toFixed(2))}%`;
+      return '0%';
+    }
+
+    function cacheHitRate(bucket) {
+      const input = Number(bucket?.inputTokens) || 0;
+      const cacheRead = Number(bucket?.cacheReadTokens) || 0;
+      const cacheWrite = Number(bucket?.cacheWriteTokens) || 0;
+      const promptTokens = input + cacheRead + cacheWrite;
+      return promptTokens > 0 ? cacheRead / promptTokens : null;
+    }
+
+    function formatBeijingClock(value, seconds = true) {
+      const date = new Date(Number(value));
+      if (!Number.isFinite(date.getTime())) return '—';
+      try {
+        const options = { timeZone: 'Asia/Shanghai', hour12: false, hour: '2-digit', minute: '2-digit' };
+        if (seconds) options.second = '2-digit';
+        return date.toLocaleTimeString('zh-CN', options);
+      } catch {
+        return '—';
+      }
+    }
+
+    function formatBeijingShortTime(value) {
+      const date = new Date(Number(value));
+      if (!Number.isFinite(date.getTime())) return '—';
+      try {
+        return date.toLocaleString('zh-CN', {
+          timeZone: 'Asia/Shanghai', hour12: false, month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit',
+        });
+      } catch {
+        return '—';
+      }
+    }
+
+    function usageCostText(bucket) {
+      const calls = Number(bucket?.calls) || 0;
+      const priced = Number(bucket?.pricedCalls) || 0;
+      if (calls > 0 && priced === 0) return '未计价';
+      return formatCny(bucket?.costCny);
+    }
+
+    function heatLevel(tokens, maxTokens) {
+      if (!(Number(tokens) > 0) || !(Number(maxTokens) > 0)) return 0;
+      return Math.max(1, Math.min(4, Math.ceil((Number(tokens) / Number(maxTokens)) * 4)));
+    }
+
+    function providerDisplayName(usage, provider) {
+      const id = String(provider || '');
+      const mapped = usage?.providerNames?.[id];
+      if (typeof mapped === 'string' && mapped.trim()) return mapped.trim();
+      return id || '未知服务商';
+    }
+
+    function usagePillLabel(brief) {
+      const today = brief?.today ?? {};
+      const last = brief?.last;
+      let text = `今日估算花费 ${usageCostText(today)}，${formatInt(today.calls)} 次调用，${formatInt(today.tokens)} Token`;
+      if ((Number(today.unpricedCalls) || 0) > 0) text += `，其中 ${formatInt(today.unpricedCalls)} 次未计价`;
+      if (last) {
+        text += `；上次 ${last.model || '未知模型'}，${formatInt(last.tokens)} Token，`;
+        text += last.priced ? `估算 ${formatCny(last.cny)}` : '未计价';
+      }
+      return text;
+    }
+
+    function UsagePill({ brief, sidebar, onRefresh }) {
+      const today = brief?.today ?? {};
+      const last = brief?.last ?? null;
+      if (!((Number(today.calls) || 0) > 0) && !last) return null;
+      const summary = usagePillLabel(brief);
+      const todayText = usageCostText(today);
+      const label = `用量与花费。${summary}。点击刷新`;
+      if (sidebar) {
+        return h('button', {
+          type: 'button', className: 'dshal-dock-card dshal-usage-card', title: summary,
+          'aria-label': label, onClick: onRefresh,
+        },
+          h('span', { className: 'dshal-usage-card-head' },
+            h('span', { className: 'dshal-usage-mark', 'aria-hidden': 'true' }),
+            h('span', { className: 'dshal-dock-name' }, '用量花费'),
+            h('span', { className: 'dshal-usage-chip-tag' }, '估算')),
+          h('span', { className: 'dshal-dock-card-metrics' },
+            h('span', { className: 'dshal-dock-card-metric' },
+              h('span', { className: 'dshal-dock-card-label' }, '今日估算'),
+              h('span', { className: 'dshal-dock-card-value' }, todayText)),
+            h('span', { className: 'dshal-dock-card-metric' },
+              h('span', { className: 'dshal-dock-card-label' }, '今日 Token'),
+              h('span', { className: 'dshal-dock-card-value' }, formatInt(today.tokens))),
+            last && h('span', { className: 'dshal-dock-card-metric' },
+              h('span', { className: 'dshal-dock-card-label' }, '上次调用'),
+              h('span', { className: 'dshal-dock-card-value' }, `${last.priced ? formatCny(last.cny) : '未计价'} · ${last.model || '未知模型'}`))));
+      }
+      return h('button', {
+        type: 'button', className: 'dshal-dock-chip dshal-usage-chip', title: summary,
+        'aria-label': label, onClick: onRefresh,
+      },
+        h('span', { className: 'dshal-usage-mark', 'aria-hidden': 'true' }),
+        h('span', { className: 'dshal-dock-name' }, '用量花费'),
+        h('span', { className: 'dshal-dock-metric' }, '今日 ', h('b', null, todayText)),
+        last && h('span', { className: 'dshal-dock-metric' },
+          '上次 ', h('b', null, last.priced ? formatCny(last.cny) : '未计价'), ` · ${last.model || '未知模型'}`));
+    }
+
+    function UsagePanel() {
+      const [range, setRange] = useState('7d');
+      const [data, setData] = useState(null);
+      const [status, setStatus] = useState('');
+      const [busy, setBusy] = useState(true);
+      const [tick, setTick] = useState(0);
+      const [trendMetric, setTrendMetric] = useState('tokens');
+      const [breakTab, setBreakTab] = useState('models');
+      const [expanded, setExpanded] = useState(false);
+      const [priceOpen, setPriceOpen] = useState(false);
+      useEffect(() => {
+        let alive = true;
+        const controller = new AbortController();
+        setBusy(true);
+        setStatus('');
+        call('usage', { range }, controller.signal).then(response => {
+          if (!alive) return;
+          setData(response.usage);
+          setBusy(false);
+        }).catch(error => {
+          if (!alive || controller.signal.aborted) return;
+          setStatus(error.message);
+          setBusy(false);
+        });
+        return () => { alive = false; controller.abort(); };
+      }, [range, tick]);
+      useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const refresh = () => setTick(value => value + 1);
+        window.addEventListener('dsh-api-limit:settings', refresh);
+        window.addEventListener('dsh-api-limit:usage', refresh);
+        const timer = setInterval(refresh, 60_000);
+        return () => {
+          window.removeEventListener('dsh-api-limit:settings', refresh);
+          window.removeEventListener('dsh-api-limit:usage', refresh);
+          clearInterval(timer);
+        };
+      }, []);
+      useEffect(() => { setExpanded(false); }, [range, breakTab]);
+      const refreshButton = h('button', {
+        type: 'button', className: 'dshal-btn dshal-btn-ghost dshal-usage-refresh', disabled: busy,
+        onClick: () => setTick(value => value + 1),
+      }, busy ? '刷新中…' : '刷新');
+      const headline = '自动记录每次模型调用的 Token，并按内置价目估算花费；估算不是账单。';
+      if (!data) {
+        return h('div', { className: 'dshal-usage-panel' },
+          h(Section, { title: '用量与花费', sub: headline, right: refreshButton },
+            h('p', {
+              className: 'dshal-status', role: 'status',
+              'data-tone': status ? statusTone(status) : undefined,
+            }, status || '正在读取本机账本…')));
+      }
+
+      const totals = data.totals ?? {};
+      const rangeTotals = totals.range ?? {};
+      const todayTotals = totals.today ?? {};
+      const monthTotals = totals.month ?? {};
+      const allTotals = totals.all ?? {};
+      const rangeLabel = (usageRanges.find(item => item.id === range) ?? usageRanges[0]).label;
+      const calls = Number(rangeTotals.calls) || 0;
+      const pricedCalls = Number(rangeTotals.pricedCalls) || 0;
+      const unpricedCalls = Number(rangeTotals.unpricedCalls) || 0;
+      const hitRate = cacheHitRate(rangeTotals);
+      const promptTokens = (Number(rangeTotals.inputTokens) || 0)
+        + (Number(rangeTotals.cacheReadTokens) || 0) + (Number(rangeTotals.cacheWriteTokens) || 0);
+      const costValue = pricedCalls > 0 ? formatCny(rangeTotals.costCny) : calls > 0 ? '未计价' : '¥0.00';
+      let costSub = pricedCalls > 0
+        ? `≈ ${formatUsd(rangeTotals.costUsd)} · ${formatInt(pricedCalls)} 次已计价`
+        : calls > 0 ? '未匹配内置价目' : '所选时段暂无调用';
+      if (pricedCalls > 0 && unpricedCalls > 0) costSub += ` · 另有 ${formatInt(unpricedCalls)} 次未计价`;
+      const tokenParts = [
+        `输入 ${compactNumber(rangeTotals.inputTokens)}`,
+        `缓存读 ${compactNumber(rangeTotals.cacheReadTokens)}`,
+        `输出 ${compactNumber(rangeTotals.outputTokens)}`,
+      ];
+      if ((Number(rangeTotals.cacheWriteTokens) || 0) > 0) tokenParts.push(`缓存写 ${compactNumber(rangeTotals.cacheWriteTokens)}`);
+      const hitSub = hitRate === null
+        ? '暂无提示 Token'
+        : `缓存读 ${compactNumber(rangeTotals.cacheReadTokens)} / 提示 ${compactNumber(promptTokens)}`;
+      const rangeFacts = [
+        h('span', { key: 'today' }, '今日 ', h('b', null, usageCostText(todayTotals)), ` · ${formatInt(todayTotals.calls)} 次`),
+        h('span', { key: 'month' }, '本月 ', h('b', null, usageCostText(monthTotals)), ` · ${formatInt(monthTotals.calls)} 次`),
+        h('span', { key: 'all' }, '累计 ', h('b', null, usageCostText(allTotals)), ` · ${formatInt(allTotals.calls)} 次`),
+      ];
+      const topSection = h(Section, { title: '用量与花费', sub: headline, right: refreshButton },
+        status && h('p', { className: 'dshal-status', role: 'status', 'data-tone': statusTone(status) }, status),
+        h('div', { className: 'dshal-usage-toolbar' },
+          chips(usageRanges, range, setRange),
+          h('span', { className: 'dshal-usage-meta' }, busy ? '正在刷新…' : `更新于 ${formatBeijingClock(data.generatedAt)}`)),
+        h('p', { className: 'dshal-usage-range-note' }, rangeFacts),
+        h('div', { className: 'dshal-usage-kpis' },
+          h('div', { className: 'dshal-usage-kpi', 'data-primary': 'true' },
+            h('span', { className: 'dshal-usage-kpi-label' }, `估算花费 · ${rangeLabel}`),
+            h('span', {
+              className: 'dshal-usage-kpi-value',
+              title: `估算 ${formatCny(rangeTotals.costCny)} CNY / ${formatUsd(rangeTotals.costUsd)} USD`,
+            }, costValue),
+            h('span', { className: 'dshal-usage-kpi-sub' }, costSub)),
+          h('div', { className: 'dshal-usage-kpi' },
+            h('span', { className: 'dshal-usage-kpi-label' }, '总 Token'),
+            h('span', {
+              className: 'dshal-usage-kpi-value',
+              title: `${formatInt(rangeTotals.tokens)} Token`,
+            }, compactNumber(rangeTotals.tokens)),
+            h('span', { className: 'dshal-usage-kpi-sub' }, tokenParts.join(' · '))),
+          h('div', { className: 'dshal-usage-kpi' },
+            h('span', { className: 'dshal-usage-kpi-label' }, '调用次数'),
+            h('span', { className: 'dshal-usage-kpi-value' }, formatInt(rangeTotals.calls)),
+            h('span', { className: 'dshal-usage-kpi-sub' },
+              `已计价：峰 ${formatInt(rangeTotals.peakCalls)} · 谷 ${formatInt(rangeTotals.offPeakCalls)}`
+              + (unpricedCalls > 0 ? ` · 未计价 ${formatInt(unpricedCalls)}` : ''))),
+          h('div', { className: 'dshal-usage-kpi' },
+            h('span', { className: 'dshal-usage-kpi-label' }, '缓存命中率'),
+            h('span', {
+              className: 'dshal-usage-kpi-value',
+              title: hitRate === null ? '暂无提示 Token' : `${trimZeros((hitRate * 100).toFixed(2))}% · 缓存读 ${formatInt(rangeTotals.cacheReadTokens)} / 提示 ${formatInt(promptTokens)} Token`,
+            }, hitRate === null ? '—' : formatPercent(hitRate)),
+            h('span', { className: 'dshal-usage-kpi-sub' }, hitSub))),
+        unpricedCalls > 0 && h('p', { className: 'dshal-usage-note' },
+          `有 ${formatInt(unpricedCalls)} 次调用未匹配内置价目，未计入金额；这些调用仍计入 Token 与次数。可在文末「计价与口径」查看覆盖范围。`));
+
+      const calendar = data.calendar ?? {};
+      const cells = Array.isArray(calendar.cells) ? calendar.cells : [];
+      const weeks = Number(calendar.weeks) > 0 ? Number(calendar.weeks) : Math.ceil(cells.length / 7);
+      const maxTokens = Math.max(1, ...cells.map(cell => Number(cell.tokens) || 0));
+      const activeCells = cells.filter(cell => !cell.future && (Number(cell.calls) || 0) > 0);
+      const peakCell = activeCells.reduce((peak, cell) => (
+        !peak || (Number(cell.tokens) || 0) > (Number(peak.tokens) || 0) ? cell : peak
+      ), null);
+      const avgTokens = activeCells.length
+        ? activeCells.reduce((sum, cell) => sum + (Number(cell.tokens) || 0), 0) / activeCells.length
+        : null;
+      const monthLabels = Array.from({ length: weeks }, (_, column) => {
+        const first = cells[column * 7];
+        if (!first || first.future) return '';
+        const month = Number(String(first.date).slice(5, 7));
+        const previous = column > 0 ? cells[(column - 1) * 7] : null;
+        const previousMonth = previous ? Number(String(previous.date).slice(5, 7)) : null;
+        return month === previousMonth ? '' : `${month}月`;
+      });
+      const heatTitle = cell => {
+        if (cell.future) return `${cell.date}（尚未到来）`;
+        const dayCalls = Number(cell.calls) || 0;
+        if (dayCalls === 0) return `${cell.date}：无调用`;
+        const cellPricedCalls = cell.pricedCalls !== undefined ? Number(cell.pricedCalls) : dayCalls - (Number(cell.unpricedCalls) || 0);
+        const costText = cellPricedCalls > 0 ? `估算 ${formatCny(cell.costCny)}` : '未计价';
+        const unpriced = Number(cell.unpricedCalls) || 0;
+        return `${cell.date}：${formatInt(dayCalls)} 次调用，${formatInt(cell.tokens)} Token，${costText}`
+          + (cellPricedCalls > 0 && unpriced > 0 ? `，含 ${formatInt(unpriced)} 次未计价` : '');
+      };
+      const heatSection = h(Section, {
+        title: '近 12 周活跃度',
+        sub: '每个格子是一天，颜色越深表示当天处理的 Token 越多；悬停可查看明细。',
+      },
+        h('div', { className: 'dshal-usage-heat-layout' },
+          h('div', { className: 'dshal-usage-heat-wrap' },
+            monthLabels.some(Boolean) && h('div', {
+              className: 'dshal-heat-months', 'aria-hidden': 'true',
+              style: { gridTemplateColumns: `repeat(${weeks},minmax(0,1fr))` },
+            }, monthLabels.map((label, index) => h('span', { key: index }, label))),
+            h('div', { className: 'dshal-heat-body' },
+              h('div', { className: 'dshal-heat-weekdays', 'aria-hidden': 'true' },
+                ['一', '二', '三', '四', '五', '六', '日'].map((label, index) => h('span', { key: index }, label))),
+              h('div', {
+                className: 'dshal-heat-grid', role: 'group',
+                'aria-label': `近 ${weeks} 周 Token 活跃度热力图，活跃 ${activeCells.length} 天`,
+              }, cells.map(cell => h('span', {
+                key: cell.date, className: 'dshal-heat-cell',
+                'data-level': heatLevel(cell.tokens, maxTokens),
+                'data-future': cell.future ? 'true' : 'false',
+                title: heatTitle(cell), 'aria-label': heatTitle(cell),
+              }))))),
+          h('div', { className: 'dshal-usage-heat-side' },
+            h('div', { className: 'dshal-usage-heat-stat' },
+              h('span', null, '活跃天数'), h('b', null, `${activeCells.length} 天 / 近 ${weeks} 周`)),
+            h('div', { className: 'dshal-usage-heat-stat' },
+              h('span', null, '活跃日均 Token'),
+              h('b', null, avgTokens === null ? '—' : formatInt(Math.round(avgTokens)))),
+            h('div', { className: 'dshal-usage-heat-stat' },
+              h('span', null, '峰值日'),
+              h('b', null, peakCell ? `${peakCell.date.slice(5)} · ${compactNumber(peakCell.tokens)} Token` : '暂无')),
+            h('div', { className: 'dshal-usage-legend', 'aria-hidden': 'true' }, '少',
+              [0, 1, 2, 3, 4].map(level => h('i', {
+                key: level, className: 'dshal-heat-key', 'data-level': level,
+              })), '多'))));
+
+      const days = Array.isArray(data.days) ? data.days : [];
+      const trendValue = day => (trendMetric === 'cost' ? Number(day.costUsd) || 0 : Number(day.tokens) || 0);
+      const trendMax = days.reduce((maximum, day) => Math.max(maximum, trendValue(day)), 0);
+      const trendEmpty = calls === 0 || days.length === 0 || trendMax <= 0;
+      const trendEmptyText = trendMetric === 'cost'
+        ? '所选时段的调用均未匹配内置价目，暂无估算花费；切换到 Token 可查看用量。'
+        : '所选时段暂无调用记录。安装或启用后，下一次模型调用会自动出现在这里。';
+      const axisStep = days.length <= 10 ? 1 : Math.ceil(days.length / 8);
+      const metricToggle = h('div', { className: 'dshal-tabs', role: 'group', 'aria-label': '趋势指标' },
+        [{ id: 'tokens', label: 'Token' }, { id: 'cost', label: '估算花费' }].map(item => h('button', {
+          key: item.id, type: 'button', className: 'dshal-tab', 'aria-pressed': trendMetric === item.id,
+          onClick: () => setTrendMetric(item.id),
+        }, item.label)));
+      const trendSection = h(Section, {
+        title: '每日趋势',
+        sub: trendMetric === 'cost'
+          ? '所选时段内每天的估算花费（仅已计价调用）；悬停柱形查看明细。'
+          : '所选时段内每天的 Token 用量；悬停柱形查看明细。',
+        right: metricToggle,
+      },
+        trendEmpty
+          ? h('div', { className: 'dshal-usage-empty' },
+            h('strong', null, trendMetric === 'cost' ? '暂无估算花费' : '暂无调用记录'),
+            h('span', null, trendEmptyText))
+          : h('div', {
+            className: 'dshal-usage-chart', role: 'img',
+            'aria-label': `${rangeLabel}每日${trendMetric === 'cost' ? '估算花费' : 'Token 用量'}柱状图，峰值 ${trendMetric === 'cost' ? formatUsd(trendMax) : formatInt(trendMax) + ' Token'}`,
+          }, days.map((day, index) => {
+            const value = trendValue(day);
+            const height = value > 0 && trendMax > 0
+              ? Math.max(4, Math.round((value / trendMax) * 100))
+              : 0;
+            const label = index === 0 || index === days.length - 1 || index % axisStep === 0
+              ? String(day.date).slice(5)
+              : '';
+            const dayCalls = Number(day.calls) || 0;
+            const dayPriced = Number(day.pricedCalls) || 0;
+            const dayUnpriced = Number(day.unpricedCalls) || 0;
+            const dayCost = dayCalls > 0 && dayPriced === 0 ? '未计价' : `估算 ${formatCny(day.costCny)}`;
+            const detail = `${day.date}：${formatInt(dayCalls)} 次调用 · ${formatInt(day.tokens)} Token · ${dayCost}`
+              + (dayPriced > 0 && dayUnpriced > 0 ? `，含 ${formatInt(dayUnpriced)} 次未计价` : '');
+            return h('div', { key: day.date, className: 'dshal-usage-col', title: detail },
+              h('div', { className: 'dshal-usage-plot' },
+                h('div', { className: 'dshal-usage-bar', 'data-metric': trendMetric, style: { height: `${height}%` } })),
+              h('span', { className: 'dshal-usage-axis', 'aria-hidden': 'true' }, label));
+          })));
+
+      const modelList = Array.isArray(data.models) ? data.models : [];
+      const providerList = Array.isArray(data.providers) ? data.providers : [];
+      const sessionList = Array.isArray(data.sessions) ? data.sessions : [];
+      const providerModelCounts = new Map();
+      for (const item of modelList) {
+        if (!item.provider) continue;
+        providerModelCounts.set(item.provider, (providerModelCounts.get(item.provider) ?? 0) + 1);
+      }
+      const currentSession = readCurrentSessionId();
+      const sessionTitles = readSessionTitleMap();
+      const totalCostUsd = Number(rangeTotals.costUsd) || 0;
+      const totalTok = Number(rangeTotals.tokens) || 0;
+      const makeRow = (item, base, sub) => {
+        const rowCalls = Number(item.calls) || 0;
+        const rowPriced = Number(item.pricedCalls) || 0;
+        const rowUnpriced = Number(item.unpricedCalls) || 0;
+        const facts = [
+          h('span', { key: 'calls' }, h('b', null, formatInt(rowCalls)), ' 次调用'),
+          h('span', { key: 'tokens' }, h('b', null, formatInt(item.tokens)), ' Token'),
+        ];
+        if (rowUnpriced > 0) facts.push(h('span', { key: 'priced' }, `未计价 ${formatInt(rowUnpriced)} 次`));
+        if (rowPriced > 0) facts.push(h('span', { key: 'peak' }, `峰 ${formatInt(item.peakCalls)} / 谷 ${formatInt(item.offPeakCalls)}`));
+        return {
+          key: base.key, label: base.label, sub,
+          priced: rowPriced > 0,
+          costText: rowPriced > 0 ? formatCny(item.costCny) : '未计价',
+          costTitle: rowPriced > 0
+            ? `估算 ${formatCny(item.costCny)}${rowPriced > 0 && rowUnpriced > 0 ? `，另有 ${formatInt(rowUnpriced)} 次未计价` : ''}`
+            : '未匹配内置价目',
+          costWidth: totalCostUsd > 0 ? Math.min(100, ((Number(item.costUsd) || 0) / totalCostUsd) * 100) : 0,
+          tokenWidth: totalTok > 0 ? Math.min(100, ((Number(item.tokens) || 0) / totalTok) * 100) : 0,
+          facts,
+        };
+      };
+      let breakdownRows = [];
+      if (breakTab === 'models') {
+        breakdownRows = modelList.map((item, index) => makeRow(item, {
+          key: `model-${index}`, label: item.model || '未知模型',
+        }, providerDisplayName(data, item.provider)));
+      } else if (breakTab === 'providers') {
+        breakdownRows = providerList.map((item, index) => makeRow(item, {
+          key: `provider-${index}`, label: providerDisplayName(data, item.provider),
+        }, `${providerModelCounts.get(item.provider) ?? 0} 个模型有调用`));
+      } else {
+        breakdownRows = sessionList.map((item, index) => {
+          const sid = String(item.sessionId || '');
+          let label;
+          let sub;
+          if (!sid) {
+            label = '未关联会话';
+            sub = '调用未携带会话 ID';
+          } else {
+            const title = sessionTitles.get(sid);
+            if (sid === currentSession) {
+              label = title || '当前会话';
+              sub = `当前会话 · ${sid.slice(0, 8)}`;
+            } else {
+              label = title || `会话 ${sid.slice(0, 8)}${sid.length > 8 ? '…' : ''}`;
+              sub = `最近活动 ${formatBeijingShortTime(item.lastAt)}`;
+            }
+          }
+          return makeRow(item, { key: `session-${index}`, label }, sub);
+        });
+      }
+      const visibleRows = expanded ? breakdownRows : breakdownRows.slice(0, 6);
+      const breakdownSection = h(Section, {
+        title: '用量分布',
+        sub: '所选时段内按模型、服务商或会话汇总；条形的长度表示在区间合计中的占比。',
+      },
+        chips(usageBreakdowns, breakTab, setBreakTab),
+        breakdownRows.length === 0
+          ? h('div', { className: 'dshal-usage-empty' },
+            h('strong', null, '暂无用量'),
+            h('span', null, '所选时段暂无调用记录。'))
+          : h('div', null,
+            h('div', { className: 'dshal-usage-breakdown-legend' },
+              h('span', null, h('i', { className: 'dshal-dot-key', 'aria-hidden': 'true' }), '花费占比'),
+              h('span', null, h('i', { className: 'dshal-dot-key', 'data-kind': 'tokens', 'aria-hidden': 'true' }), 'Token 占比')),
+            h('div', { className: 'dshal-usage-list' }, visibleRows.map(row => h('div', {
+              key: row.key, className: 'dshal-usage-row',
+            },
+              h('div', { className: 'dshal-usage-row-head' },
+                h('span', { className: 'dshal-usage-row-name' }, row.label,
+                  row.sub && h('span', { className: 'dshal-usage-row-sub' }, ' · ', row.sub)),
+                h('span', {
+                  className: 'dshal-usage-row-cost', 'data-unpriced': row.priced ? undefined : 'true',
+                  title: row.costTitle,
+                }, row.costText)),
+              h('div', { className: 'dshal-usage-row-facts' }, row.facts),
+              h('div', { className: 'dshal-usage-bars2', 'aria-hidden': 'true' },
+                h('span', { className: 'dshal-usage-bar2', 'data-kind': 'cost' },
+                  h('span', { style: { width: `${row.costWidth.toFixed(2)}%` } })),
+                h('span', { className: 'dshal-usage-bar2', 'data-kind': 'tokens' },
+                  h('span', { style: { width: `${row.tokenWidth.toFixed(2)}%` } }))))),
+            breakdownRows.length > 6 && h('button', {
+              type: 'button', className: 'dshal-btn dshal-btn-text dshal-usage-expand',
+              onClick: () => setExpanded(value => !value),
+            }, expanded ? '收起' : `展开其余 ${breakdownRows.length - 6} 项`))));
+
+      const priceEntries = data.prices && typeof data.prices === 'object' ? Object.entries(data.prices) : [];
+      const formatRate = value => {
+        const number = Number(value);
+        return Number.isFinite(number) ? `$${trimZeros(number.toFixed(6))}` : '—';
+      };
+      const priceTriplet = tier => `${formatRate(tier?.cacheMiss)} / ${formatRate(tier?.cacheHit)} / ${formatRate(tier?.output)}`;
+      const notesSection = h(Section, {
+        title: '计价与口径',
+        sub: '金额按内置参考价自动估算，实际账单请以服务商结算页为准。',
+      },
+        h('div', { className: 'dshal-usage-notes' },
+          h('p', null, '仅对内置价目覆盖的 DeepSeek 系列模型计价；其余或无法识别的模型只统计 Token 并标为「未计价」。'),
+          h('p', null, '峰时为北京时间工作日 09:00–12:00、14:00–18:00；周末及已收录的 2026 年法定节假日按谷时。2026 年之后的节假日未收录，按工作日/周末规则计算。'),
+          h('p', null, `输入未命中、缓存读取、缓存写入与输出分别计入（缓存写入按缓存命中价）；思考 Token 已包含在输出中，不重复计费。汇率固定按 1 USD = ${data.fx ?? 7.1} CNY。`),
+          h('p', null, '账本保存在本机 DSH 数据域，仅记录服务商、模型、会话 ID、时间与 Token 数，不保存对话内容、提示词或密钥。'),
+          priceEntries.length > 0 && h('details', {
+            className: 'dshal-usage-prices', open: priceOpen,
+            onToggle: event => setPriceOpen(Boolean(event.currentTarget.open)),
+          },
+            h('summary', null, '查看内置价目（美元 / 百万 Token）'),
+            h('div', { style: { overflowX: 'auto' } },
+              h('table', { className: 'dshal-price-table' },
+                h('thead', null, h('tr', null,
+                  h('th', null, '模型'),
+                  h('th', null, '峰时：输入未命中 / 缓存命中 / 输出'),
+                  h('th', null, '谷时：输入未命中 / 缓存命中 / 输出'))),
+                h('tbody', null, priceEntries.map(([model, entry]) => h('tr', { key: model },
+                  h('td', null, h('code', null, model)),
+                  h('td', null, priceTriplet(entry.peak ?? entry)),
+                  h('td', null, priceTriplet(entry.offPeak ?? entry))))))))));
+
+      return h('div', { className: 'dshal-usage-panel' }, topSection, heatSection, trendSection, breakdownSection, notesSection);
+    }
+
     function Settings({ onSettings }) {
       const [state, setState] = useState(null);
       const [status, setStatus] = useState('');
@@ -479,6 +1083,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             enabled: state.enabled, timeoutSeconds: state.timeoutSeconds, intervalMinutes: state.intervalMinutes,
             historyRetentionDays: state.historyRetentionDays,
             showUnconfigured: state.showUnconfigured !== false,
+            showUsagePill: state.showUsagePill !== false,
             display: state.display ?? { fields: fieldOrder },
             dockPosition: state.dockPosition ?? 'auto',
             sidebarCurrentProviderOnly: state.sidebarCurrentProviderOnly === true,
@@ -500,13 +1105,21 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         h('div', { className: 'dshal-head' },
           h('div', null,
             h('h3', { className: 'dshal-title' }, '全局设置'),
-            h('p', { className: 'dshal-sub' }, '额度查询的节奏、显示字段与提示行为。')),
+            h('p', { className: 'dshal-sub' }, '额度查询的节奏、用量胶囊的显示方式与提示行为。')),
           h('span', { className: 'dshal-count', 'data-on': state.enabled }, state.enabled ? '已启用' : '已关闭')),
         h('div', { className: 'dshal-switchrow' },
           h('div', null,
             h('strong', null, '启用用量查询'),
-            h('p', null, '关闭后不再查询额度，输入框附近也不会显示。')),
+            h('p', null, '关闭后不再查询额度，也不记录新的用量；已有账本仍可在「用量与花费」查看。')),
           h(Toggle, { checked: state.enabled, label: '启用用量查询', onChange: value => set('enabled')(value) })),
+        h('div', { className: 'dshal-switchrow' },
+          h('div', null,
+            h('strong', null, '显示用量与花费快捷提示'),
+            h('p', null, '在输入框附近或侧边栏显示今日估算花费和上次调用；关闭只隐藏快捷提示，不影响「用量与花费」账本。')),
+          h(Toggle, {
+            checked: state.showUsagePill !== false, label: '显示用量与花费快捷提示',
+            onChange: value => setState(current => ({ ...current, showUsagePill: value })),
+          })),
         h('div', { className: 'dshal-grid2' },
           field('超时时间（秒）', state.timeoutSeconds, set('timeoutSeconds'), null, { type: 'number', min: 3, max: 60 }),
           field('自动查询间隔（分钟，0 表示不自动查询）', state.intervalMinutes, set('intervalMinutes'), null, { type: 'number', min: 0, max: 1440 }),
@@ -1195,6 +1808,23 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       return null;
     }
 
+    function readSessionTitleMap() {
+      const titles = new Map();
+      if (!pluginContext || typeof pluginContext.get !== 'function') return titles;
+      try {
+        const snapshot = pluginContext.get('sessions')?.list?.getSnapshot?.();
+        const rows = snapshot?.byId ?? {};
+        for (const [key, row] of Object.entries(rows)) {
+          const id = typeof row?.id === 'string' && row.id ? row.id : key;
+          const title = typeof row?.title === 'string' ? row.title.trim() : '';
+          if (title && title !== id) titles.set(id, title);
+        }
+      } catch {
+        return titles;
+      }
+      return titles;
+    }
+
     function readActiveProvider(sessionId) {
       if (!pluginContext || !sessionId) return null;
       try {
@@ -1215,6 +1845,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const [unknownService, setUnknownService] = useState(false);
       const scheme = useScheme();
       const [collapsedCards, setCollapsedCards] = useState(() => readCollapsedCards());
+      const [usageTick, setUsageTick] = useState(0);
       useEffect(() => {
         if (props?.surface === 'sidebar') writeCollapsedCards(collapsedCards);
       }, [collapsedCards, props?.surface]);
@@ -1290,7 +1921,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           if (typeof window !== 'undefined') window.removeEventListener('dsh-api-limit:settings', onSettings);
           if (typeof window !== 'undefined') window.removeEventListener('dsh-api-limit:usage', onUsage);
         };
-      }, []);
+      }, [usageTick]);
       if (!state?.enabled) return null;
       if (state.settings?.dockPosition === 'sidebar' && props?.surface !== 'sidebar') return null;
       if (state.settings?.dockPosition !== 'sidebar' && props?.surface === 'sidebar') return null;
@@ -1300,7 +1931,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         active, unknownService, items, showUnconfigured: state.settings?.showUnconfigured !== false,
         onlyCurrentProvider: sidebar && state.settings?.sidebarCurrentProviderOnly === true,
       });
-      if (entries.length === 0) return null;
+      const usageBrief = state.usageBrief;
+      const showUsage = state.settings?.showUsagePill !== false && Boolean(usageBrief)
+        && (((Number(usageBrief.today?.calls) || 0) > 0) || Boolean(usageBrief.last));
+      if (entries.length === 0 && !showUsage) return null;
       async function refreshOne(provider) {
         if (busy) return;
         setBusy(true);
@@ -1327,6 +1961,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const surface = props?.surface === 'input' ? 'input' : sidebar ? 'sidebar' : 'composer';
       const fields = state.settings?.display?.fields;
       const cardStyle = state.settings?.cardStyle === 'rings' ? 'rings' : 'list';
+      const refreshUsage = () => setUsageTick(value => value + 1);
       return h('div', {
         className: `dshal dshal-dock${sidebar ? ' dshal-sidebar-dock' : ''}`, 'data-scheme': scheme,
         'data-dshal-surface': surface, role: 'group',
@@ -1411,6 +2046,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             busy && h('span', { className: 'dshal-dock-busy', 'aria-hidden': 'true' },
               h('span', { className: 'dshal-dock-spinner' })));
         }),
+        showUsage && h(UsagePill, { key: 'usage', brief: usageBrief, sidebar, onRefresh: refreshUsage }),
         status ? h('span', { role: 'status', className: 'dshal-dock-hint', 'data-tone': statusTone(status) }, status) : null);
     }
 
@@ -1559,7 +2195,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         h('div', { className: 'dshal-head' },
           h('div', null,
             h('h2', { className: 'dshal-title dshal-page-title' }, '模型 API 额度'),
-            h('p', { className: 'dshal-sub' }, `${opened} / ${providers.length} 个服务商已开启额度查询，同一服务商的所有模型共用一份配置。`))),
+            h('p', { className: 'dshal-sub' }, `${opened} / ${providers.length} 个服务商已开启额度查询，同一服务商的所有模型共用一份配置；本机模型用量会同时计入「用量与花费」。`))),
         h('div', { className: 'dshal-tabs dshal-page-tabs', role: 'tablist', 'aria-label': '模型 API 额度设置区域' },
           pageTabs.map((item, index) => h('button', {
             key: item.id, id: `dshal-tab-${item.id}`, type: 'button', role: 'tab',
@@ -1571,6 +2207,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           }, item.label))),
         notice && h('p', { role: 'status', className: 'dshal-status', 'data-tone': 'err' }, notice),
         h('section', tabPanelProps('overview'), h(Overview, { overview })),
+        h('section', tabPanelProps('usage'), activeTab === 'usage' && h(UsagePanel)),
         h('section', tabPanelProps('global'), h(Settings, { onSettings: setSettings })),
         h('section', tabPanelProps('providers'),
           h(Section, { title: '模型服务商', sub: '点选一个服务商配置额度查询；未开启的不参与对话额度显示。' },
@@ -1618,6 +2255,9 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         filterProviders, providerMatches, providerModelHits, providerFilters, modelStateText, normalizeQueryText,
         COLLAPSED_CARDS_KEY, parseCollapsedCards, readCollapsedCards, writeCollapsedCards, toggleCollapsedCard,
         dockLabel, styles, STYLE_VERSION, ensureStyles,
+        UsagePanel, UsagePill, usageRanges, usageBreakdowns, trimZeros, formatInt, compactNumber, formatCny, formatUsd,
+        formatPercent, cacheHitRate, formatBeijingClock, formatBeijingShortTime, usageCostText, heatLevel,
+        providerDisplayName, usagePillLabel, readSessionTitleMap,
         readCurrentSessionId, readInputDockHost, subscribeDockHost, slotVisible, QuotaDock, InputDock, ComposerDock, SidebarDock,
       },
       apply(ctx) {

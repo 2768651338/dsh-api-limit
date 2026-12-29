@@ -1,7 +1,7 @@
 {
   "name": "dsh-api-limit",
-  "version": "1.6.0",
-  "description": "为 DeepSeek Harness 的每个模型服务商配置专属余额 / 额度查询，内置常用预设与沙箱自定义脚本。",
+  "version": "1.7.0",
+  "description": "为 DeepSeek Harness 的每个模型服务商配置专属余额 / 额度查询，并记录本机模型 Token 用量、调用次数与估算花费。",
   "license": "MIT",
   "engines": {
     "dsh": ">=0.3.0-rc.2 <0.4.0-0"
@@ -35,6 +35,7 @@
     "index.js",
     "providers.js",
     "plans.js",
+    "usage.js",
     "vela-auth.js",
     "client.js",
     "cordis.patch.yml",
@@ -46,7 +47,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test tests/plans.test.mjs tests/vela-auth.test.mjs tests/http.test.mjs tests/client.test.mjs"
+    "test": "node --test tests/plans.test.mjs tests/vela-auth.test.mjs tests/usage.test.mjs tests/http.test.mjs tests/client.test.mjs"
   },
   "dsh": {
     "bundle": {

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, resolveApiQuery, QueryError } from './providers.js';
 import { normalizePlan, queryPlan, PLAN_LIST } from './plans.js';
 import { openDesignCredentialStatus, readVelaControlCredential } from './vela-auth.js';
+import { createUsageLedger, isValidDay, isValidLast, publicBucket, USAGE_RANGES, validateDayRecord, validateLastRecord } from './usage.js';
 
 export const name = 'api-limit';
 export const inject = ['connection', 'llm', 'credentials', 'configEditor'];
@@ -50,6 +51,26 @@ const HISTORY_DOMAIN = {
             }
           }
           return value;
+        },
+      },
+    },
+  },
+};
+const USAGE_DOMAIN = {
+  name: 'dsh_api_limit_usage',
+  version: 1,
+  tables: {
+    days: {
+      valueSchema: {
+        parse(value) {
+          return validateDayRecord(value);
+        },
+      },
+    },
+    meta: {
+      valueSchema: {
+        parse(value) {
+          return validateLastRecord(value);
         },
       },
     },
@@ -117,6 +138,7 @@ function readSettings(config) {
     dockPosition: normalizeDockPosition(config.dockPosition),
     sidebarCurrentProviderOnly: config.sidebarCurrentProviderOnly === true,
     cardStyle: normalizeCardStyle(config.cardStyle),
+    showUsagePill: config.showUsagePill !== false,
   };
 }
 
@@ -207,8 +229,12 @@ export function apply(ctx, config = {}) {
   }
   let persistentDomain;
   let historyDomain;
+  let usageDomain;
   let disposed = false;
   let ready = Promise.resolve();
+  const usageLedger = createUsageLedger();
+  let usageWrite = Promise.resolve();
+  const usagePending = new Set();
 
   async function edit(mutate) {
     return ctx.configEditor.edit(entry, (current, inherited) => {
@@ -480,7 +506,39 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  ready = Promise.all([restoreCache(), restoreHistory()]).then(async () => {
+  async function restoreUsage() {
+    if (!storage || typeof storage.open !== 'function') return;
+    for (let attempt = 0; attempt < 40 && !disposed; attempt += 1) {
+      try {
+        const domain = await storage.open(USAGE_DOMAIN);
+        if (disposed) {
+          await domain.close().catch(() => {});
+          return;
+        }
+        const days = [];
+        for (const [key, record] of domain.table('days').entries()) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !isValidDay(record)) continue;
+          days.push([key, record]);
+        }
+        let last = null;
+        for (const [key, record] of domain.table('meta').entries()) {
+          if (key === 'last' && isValidLast(record)) last = record;
+        }
+        usageLedger.importData(days, last);
+        usageDomain = domain;
+        return;
+      } catch (error) {
+        if (error?.code === 'already-open' && attempt < 39) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+          continue;
+        }
+        logger.warn('Could not open the usage ledger; keeping usage in memory only (%s)', error?.code ?? 'hostError');
+        return;
+      }
+    }
+  }
+
+  ready = Promise.all([restoreCache(), restoreHistory(), restoreUsage()]).then(async () => {
     for (const [provider, result] of cache) {
       const sourceId = cacheSources.get(provider);
       if (sourceId && (!history.has(provider) || history.get(provider).length === 0)) {
@@ -490,6 +548,53 @@ export function apply(ctx, config = {}) {
     await pruneHistory();
   }).catch(error => {
     logger.warn('Could not restore persistent usage data; using available memory (%s)', error?.code ?? 'hostError');
+  });
+
+  function queueUsageWrite(change) {
+    if (!usageDomain) return;
+    const dayKey = change.dayKey;
+    const day = change.day;
+    const last = change.last;
+    usageWrite = usageWrite.then(async () => {
+      if (!usageDomain) return;
+      await usageDomain.table('days').put(dayKey, day);
+      if (last) await usageDomain.table('meta').put('last', last);
+    }).catch(error => {
+      logger.warn('Could not persist usage ledger (%s)', error?.code ?? 'hostError');
+    });
+  }
+
+  function captureUsage(options, usage, atMs) {
+    const job = ready.then(() => {
+      if (!settings.enabled) return;
+      const change = usageLedger.record({
+        atMs,
+        provider: options?.provider,
+        model: options?.model,
+        sessionId: options?.sessionId,
+        usage,
+      });
+      queueUsageWrite(change);
+    }).catch(error => {
+      logger.warn('Could not record model usage (%s)', error?.code ?? 'hostError');
+    });
+    usagePending.add(job);
+    job.finally(() => usagePending.delete(job));
+    return job;
+  }
+
+  const offStream = ctx.on('llm/stream', (options, next) => {
+    return (async function * trackUsage() {
+      let lastUsage = null;
+      try {
+        for await (const chunk of next()) {
+          if (chunk?.type === 'usage' && chunk.usage && typeof chunk.usage === 'object') lastUsage = chunk.usage;
+          yield chunk;
+        }
+      } finally {
+        if (lastUsage) await captureUsage(options, lastUsage, Date.now());
+      }
+    })();
   });
 
   const sharedBaseUrls = new Map();
@@ -699,11 +804,17 @@ export function apply(ctx, config = {}) {
         failure: failures.get(provider) ?? null,
       });
     }
+    const usage = usageLedger.snapshot('7d');
     return {
       enabled: settings.enabled,
       settings,
       items,
       configuredProviders: [...routes.entries()].filter(([, saved]) => Boolean(saved)).map(([provider]) => provider),
+      usageBrief: {
+        today: publicBucket(usage.totals.today),
+        last: usage.last,
+        day: publicBucket(usage.totals.today),
+      },
     };
   }
 
@@ -759,7 +870,8 @@ export function apply(ctx, config = {}) {
         ? settings.sidebarCurrentProviderOnly
         : input.sidebarCurrentProviderOnly === true;
       const cardStyle = input.cardStyle === undefined ? settings.cardStyle : normalizeCardStyle(input.cardStyle);
-      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display, dockPosition, sidebarCurrentProviderOnly, cardStyle }));
+      const showUsagePill = input.showUsagePill === undefined ? settings.showUsagePill : input.showUsagePill !== false;
+      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display, dockPosition, sidebarCurrentProviderOnly, cardStyle, showUsagePill }));
       await pruneHistory();
       schedule();
       return { settings };
@@ -796,6 +908,13 @@ export function apply(ctx, config = {}) {
         }
       }
       return overview();
+    }
+    if (input.action === 'usage') {
+      const range = input.range === undefined ? '7d' : input.range;
+      if (!USAGE_RANGES.includes(range)) throw new QueryError('invalidRequest');
+      const usage = usageLedger.snapshot(range);
+      usage.providerNames = Object.fromEntries(ctx.llm.listProviders().map(({ id, name: title }) => [id, title]));
+      return { usage, settings };
     }
     if (input.action === 'openDesignAuth') {
       return { auth: openDesignCredentialStatus() };
@@ -900,13 +1019,19 @@ export function apply(ctx, config = {}) {
     disposed = true;
     clearInterval(timer);
     dispose();
+    if (typeof offStream === 'function') offStream();
     await ready.catch(() => {});
+    await Promise.allSettled([...usagePending]);
+    await usageWrite.catch(() => {});
     const domain = persistentDomain;
     persistentDomain = undefined;
     if (domain) await domain.close().catch(() => {});
     const historyStore = historyDomain;
     historyDomain = undefined;
     if (historyStore) await historyStore.close().catch(() => {});
+    const usageStore = usageDomain;
+    usageDomain = undefined;
+    if (usageStore) await usageStore.close().catch(() => {});
   }
   if (typeof ctx.effect === 'function') ctx.effect(() => cleanup);
   else ctx.on('dispose', cleanup);
