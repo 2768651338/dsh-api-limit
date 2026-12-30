@@ -14,7 +14,7 @@
 | 自动化回归 | `npm test` 138 项：136 通过、0 失败、2 项默认跳过的在线用例；9 个运行时 JS 入口 `node --check` 通过；`git diff --check` 通过 |
 | 最终归档 | `dsh-api-limit-1.8.0.tgz`，139,631 字节，SHA-256 `2427222a10461cce3a5d38568de39b2cd90d4c7b1e2159b630916a1da01175c2`；18 个文件，解包后全部 JS 通过 `node --check` |
 
-本轮没有提交 Git、推送远端、创建 GitHub Release 或发布 npm；没有改动用户桌面端生产 profile。工作树中此前未提交的 1.7.0 扩展（用量中心、预算、月历、导出、千问授权等）一并进入 1.8.0 候选包。
+发布结果：已提交并推送 `main`（功能提交 `57d6b73908186d21e806e967bbd626c1ba8b579b`），创建并公开 GitHub Release `v1.8.0`，并发布 npm `dsh-api-limit@1.8.0`；详细回执见第 7 节。没有改动用户桌面端生产 profile。工作树中此前未提交的 1.7.0 扩展（用量中心、预算、月历、导出、千问授权等）与本轮适配改动一并通过该提交进入 1.8.0。
 
 ## 2. 真实环境与方法
 
@@ -57,6 +57,7 @@ npm test
 ```
 
 - 138 项中 2 项为需 `DSH_API_LIMIT_LIVE=1` 的在线 TLS / DNS 用例，本轮未执行在线探测。
+- 发布前复核：在仓库执行 `DSH_API_LIMIT_LIVE=1 npm test`，138 项全部通过（0 失败、0 跳过，耗时约 5.7 秒），两项在线 TLS / DNS 用例通过。
 - 9 个运行时 JS 入口（`index.js`、`providers.js`、`plans.js`、`usage.js`、`vela-auth.js`、`adapters.js`、`qianwen.js`、`export.js`、`client.js`）全部通过 `node --check`；`git diff --check` 退出码 0。
 - `tests/client.test.mjs` 新增覆盖：`sessionIdFromProps({ session: { sessionId } })`、直接 `sessionId`、空对象；`retainedBy.mainView` 优先于旧 `current`；`readCurrentSessionId()` 在 0.4.0 无 `current` 快照下取 `mainView` 会话；`STYLE_VERSION` 断言更新为 `dsh-api-limit@1.0.9`。
 
@@ -110,10 +111,38 @@ npm shasum ef55b5b6b2e532bd8a4ef01cd4bac2331bf455c2
 3. **未验证 DS Bot 模式在 0.4.0-rc.2 下的行为**：本轮仅启动独立 DSH Web profile，未加载 `ds-bot`；`conversation.input.dock` 的 Bot 模式显示与双宿主互斥逻辑仍以组件单元测试为准。
 4. **未验证在线供应商探测与人工授权**：未调用真实 Moonshot / Kimi、智谱 / Z.ai、OpenRouter 等余额接口，未完成千问网页人工授权，未安装 Ark CLI，也未挂载第三方 `creditBalance` 宿主服务；这些边界沿用 1.7.0 扩展验证记录。
 5. **暗色主题实机截图未单独留存**：本轮悬浮入口位置调整仅修改定位相关 CSS（继续使用既有主题变量与圆角阴影），实机截图审阅为亮色主题；暗色主题代码级样式与对比度检查由 `npm test` 中的主题测试覆盖，未在 0.4.0-rc.2 实机逐屏复查暗色。
-6. **未执行发布动作**：未 `git commit` / `git push` / 创建 GitHub Release / `npm publish`；工作树包含 1.7.0 未提交扩展与本次 1.8.0 适配改动，最终交付物为根目录 `dsh-api-limit-1.8.0.tgz` 与 `SHA256SUMS`。桌面生产 profile 仍按用户原有 `1.7.0` 安装文件运行，本轮未替换生产 profile 的 tgz；如需在桌面端使用需重新安装 1.8.0 并重启（本记录不将其计为已验证项）。
+6. **发布与生产安装范围**：代码与文档已推送到 GitHub `main`、GitHub Release `v1.8.0` 已公开、npm `1.8.0` 已发布并读回（见第 7 节）。桌面生产 profile 未替换，仍使用原有 `1.7.0` 安装文件；如需在桌面端使用 1.8.0 需用户自行重新安装并重启，本记录不将其计为已验证项。npm 网页 2FA 的一次性授权由账号持有人在浏览器完成；本轮没有在日志或文档中记录任何密码、验证码或 token 值（临时 npmrc 已随任务临时目录清理删除）。
 
 ## 6. 临时产物清理结果
 
 - 本轮临时产物集中在 `E:\dsh\Workspace\dsh-api-limit-040rc2`（隔离 DSH 安装与依赖约 638 MB、`home` / `home2`~`home5`、`e2e` 脚本/截图/报告、`logs`、`npm-cache` / `pnpm-store` / `tmp`、解包核对目录）；均为本任务自建，不含用户原有文件、源码、依赖或业务数据。
 - 清理前已将测试范围、真实环境、执行方法、关键结果、失败项/修复闭环与未验证边界汇总至本文件；测试截图与脚本不随交付物保留。
 - 清理执行：已停止全部本轮隔离宿主进程，确认 `53472`/`53474`/`53475` 端口无监听；删除 `E:\dsh\Workspace\dsh-api-limit-040rc2` 后核实路径不存在。未删除仓库内交付的 `dsh-api-limit-1.8.0.tgz`、`SHA256SUMS`、文档与测试源码，未触碰其他任务目录与桌面 profile。上述清理结果经删除后残留检查确认。
+- 发布阶段临时目录 `E:\dsh\Workspace\dsh-api-limit-release`（含隔离 npm 登录配置 `npmrc`、npm 缓存与日志、Release 说明、草稿资产下载核验目录、解包核验目录、审计与发布日志）在发布读回与文档更新后删除并核实无残留；该临时 `npmrc` 中由 `npm login` 生成的 token 随目录一并销毁，未复制到项目或保留在 C 盘用户配置（桌面 `C:\Users\Administrator\.npmrc` 仅原有空 token 项，本轮未写入）。npm 发布进程已结束，临时终端会话已不再用于发布。
+
+## 7. 推送、GitHub Release 与 npm 发布核验（2026-12-30）
+
+### 7.1 提交与推送
+
+- 按显式路径暂存本次范围（共 21 个文件）：源码与测试 `client.js`、`index.js`、`providers.js`、`plans.js`、`usage.js`、`adapters.js`、`qianwen.js`、`export.js`、`tests/client.test.mjs`、`tests/http.test.mjs`、`tests/plans.test.mjs`、`tests/adapters-export.test.mjs`、`tests/usage-extended.test.mjs`；清单与文档 `package.json`、`SHA256SUMS`、`README.md`、`README.en.md`、`docs/usage.md`、`docs/design/port-usage-analytics-and-safety.md`、`docs/testing/verification-usage-extensions-1.7.0.md`、`docs/testing/verification-dsh-0.4.0-rc.2.md`。未暂存仓库原有未跟踪 `.production/` 旧资产、本机 `.tgz` 产物或缓存目录。
+- 暂存区 `git diff --cached --check` 退出码 0；提交 `feat: release 1.8.0 with DSH 0.4.0-rc.2 adaptation and usage extensions` 得到发布提交 `57d6b73908186d21e806e967bbd626c1ba8b579b`。
+- `git push origin refs/heads/main:refs/heads/main` 单独执行并返回退出码 0，输出 `1234162..57d6b73 main -> main`；远端 `gh api repos/2768651338/dsh-api-limit/branches/main` 与 `git ls-remote origin refs/heads/main` 均读回 `57d6b73908186d21e806e967bbd626c1ba8b579b`，与本地发布提交一致。
+
+### 7.2 GitHub Release
+
+- 草稿先以 `--target 57d6b73908186d21e806e967bbd626c1ba8b579b --draft` 创建，标题 `dsh-api-limit 1.8.0`，Release 说明在任务临时目录编写，含适配修复、验证摘要、安装命令与校验值。
+- 草稿读回：标签 `v1.8.0`、`isDraft=true`、`targetCommitish=57d6b73908186d21e806e967bbd626c1ba8b579b`；资产 id `972315549`（`dsh-api-limit-1.8.0.tgz`，`state=uploaded`，139,631 字节，`digest=sha256:2427222a10461cce3a5d38568de39b2cd90d4c7b1e2159b630916a1da01175c2`）与 id `972315554`（`SHA256SUMS`，`state=uploaded`，90 字节，`digest=sha256:48aa813739b947822c63d06b6e16f67fb52c474eedb75bf04de7177e877d0298`）。两个资产 id 单独读回一致。
+- 从草稿下载两个资产到同一目录后执行 `sha256sum -c SHA256SUMS`：`dsh-api-limit-1.8.0.tgz: OK`。
+- `gh release edit v1.8.0 --repo 2768651338/dsh-api-limit --draft=false --latest` 退出码 0，返回发布 URL `https://github.com/2768651338/dsh-api-limit/releases/tag/v1.8.0`。
+- 正式发布读回：Release id `504090026`，`tag_name=v1.8.0`，`draft=false`，`prerelease=false`，`published_at=2026-12-30T15:00:21Z`，`target_commitish=57d6b73908186d21e806e967bbd626c1ba8b579b`；两个资产仍为 `uploaded` 且字节数、`sha256:` 摘要与本地一致。`gh release list` 显示 `dsh-api-limit 1.8.0` 为 `Latest`，1.7.0 不再标记 Latest。
+- 标签 `v1.8.0` 为轻量标签，GitHub `git/ref/tags/v1.8.0` 与 `git ls-remote` 均解析到提交 `57d6b73908186d21e806e967bbd626c1ba8b579b`。
+
+### 7.3 npm 发布与归档校验
+
+- 初始状态：用户级 `C:\Users\Administrator\.npmrc` 只有空值 `//registry.npmjs.org/:_authToken=`，`npm whoami` 返回 401。为遵守不写 C 盘约束，本轮把 npm 登录配置、缓存与临时目录都放到任务临时目录（`npm_config_userconfig` 指向 E 盘临时 `npmrc`），执行 `npm login --auth-type=web --registry=https://registry.npmjs.org/` 后 `npm whoami` 返回 `txc2768651338`。
+- 非交互首次 `npm publish` 返回 `EOTP`（PUT 401，需一次性密码）；改为在持久终端运行 `npm publish --ignore-scripts --access public --registry=https://registry.npmjs.org/`，npm 通过网页授权完成 2FA（日志中 `GET /-/v1/done?authId=***` 最终 200，`PUT https://registry.npmjs.org/dsh-api-limit` 返回 202），命令退出码 0 并输出 `+ dsh-api-limit@1.8.0`。网页授权由账号持有人在浏览器完成，未在对话、日志或文件中记录密码、验证码或 token。
+- npm 提示“Your package is being processed and may take a few minutes to become available”；发布后轮询 registry 约 7 分钟，`/dsh-api-limit/1.8.0` 由 404 变为 200，`dist-tags.latest` 由 `1.7.0` 更新为 `1.8.0`（`time["1.8.0"]=2026-12-30T15:52:55.408Z`）。
+- `npm view dsh-api-limit version dist.shasum dist.integrity dist.tarball maintainers` 读回：`version=1.8.0`，`dist.shasum=ef55b5b6b2e532bd8a4ef01cd4bac2331bf455c2`，`dist.integrity=sha512-JoY/E5Ufa7vcSfgLeckA0wCvAoCh9aEpC83R/7Winod2FAMqxVxyvh8SJ1FXwn32jvgtL/xFEg6Tk5xpu5xLHQ==`，`dist.tarball=https://registry.npmjs.org/dsh-api-limit/-/dsh-api-limit-1.8.0.tgz`，维护者 `txc2768651338`。
+- Registry `latest` JSON：`fileCount=18`、`unpackedSize=502135`、`engines.dsh=">=0.4.0-rc.2 <0.5.0-0"`；下载 registry tarball 到任务目录核对：139,631 字节、SHA-256 `2427222a10461cce3a5d38568de39b2cd90d4c7b1e2159b630916a1da01175c2`，与本机交付归档及 GitHub Release 资产逐字节一致（`cmp` 字节相同）；解包 18 个文件全部齐全，全部 JS `node --check` 通过，`package/client.js` SHA-256 `bd104dcc9b2d2d47bce60db3d1d05d6e64c36def247625e0408bfb74b1b753ed` 与仓库一致。
+- 发布前仓库 `DSH_API_LIMIT_LIVE=1 npm test`：138 项全部通过（136 项离线 + 2 项在线 TLS/DNS），0 失败、0 跳过。
+- Release 之后的验证记录更新提交（仅文档变更）另行推送到 `main`；`v1.8.0` 标签与 GitHub Release 仍指向发布提交 `57d6b73908186d21e806e967bbd626c1ba8b579b`，npm 包以 `dsh-api-limit-1.8.0.tgz` 字节为准。
