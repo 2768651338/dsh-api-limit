@@ -6,6 +6,8 @@ const SAFE_INT = Number.MAX_SAFE_INTEGER;
 export const USD_TO_CNY = 7.1;
 export const USAGE_RANGES = ['7d', '30d', 'month', 'all'];
 export const CALENDAR_WEEKS = 12;
+export const BUDGET_CURRENCIES = ['CNY', 'USD'];
+export const DEFAULT_BUDGETS = Object.freeze({ currency: 'CNY', daily: null, monthly: null });
 
 // US dollars per one million tokens. DeepSeek publishes peak and off-peak
 // prices in Beijing time; other models intentionally have no guessed price.
@@ -204,6 +206,61 @@ export function emptyDay() {
   return { ...emptyBucket(), models: {}, sessions: {} };
 }
 
+function budgetLimit(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0 || number > 1e12) throw new TypeError('budget limit must be a positive finite number or null');
+  return round(number);
+}
+
+/** Strict validation for user-supplied budgets. */
+export function validateBudgets(raw = {}) {
+  if (raw === undefined || raw === null) return { ...DEFAULT_BUDGETS };
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new TypeError('budgets must be an object');
+  const currency = raw.currency === undefined ? DEFAULT_BUDGETS.currency : raw.currency;
+  if (!BUDGET_CURRENCIES.includes(currency)) throw new TypeError('budget currency must be CNY or USD');
+  return { currency, daily: budgetLimit(raw.daily), monthly: budgetLimit(raw.monthly) };
+}
+
+/** Lenient reader for persisted cordis config. */
+export function readBudgets(raw) {
+  try { return validateBudgets(raw); } catch { return { ...DEFAULT_BUDGETS }; }
+}
+
+function budgetWindow(limit, currency, bucket) {
+  const source = bucket ?? emptyBucket();
+  const spend = round(currency === 'USD' ? Number(source.costUsd) || 0 : Number(source.costCny) || 0);
+  const unpricedCalls = count(source.unpricedCalls);
+  const costComplete = unpricedCalls === 0;
+  const percent = limit === null ? null : round((spend / limit) * 100, 4);
+  let level = 'disabled';
+  if (limit !== null) {
+    if (percent >= 100) level = 'critical';
+    else if (!costComplete) level = 'unknown';
+    else if (percent >= 80) level = 'warning';
+    else level = 'normal';
+  }
+  return { limit, currency, estimatedSpend: spend, percent, costComplete, level };
+}
+
+/** Daily and monthly budget state aligned with Beijing-day ledger buckets. */
+export function budgetSummary(todayBucket, monthBucket, budgets = DEFAULT_BUDGETS) {
+  const config = readBudgets(budgets);
+  return {
+    currency: config.currency,
+    daily: budgetWindow(config.daily, config.currency, todayBucket),
+    monthly: budgetWindow(config.monthly, config.currency, monthBucket),
+  };
+}
+
+function cleanModelsList(value) {
+  if (!Array.isArray(value)) return [];
+  const list = [];
+  for (const item of value) {
+    if (typeof item === 'string' && item && !list.includes(item) && list.length < 32) list.push(item.slice(0, 200));
+  }
+  return list;
+}
 function cloneBucket(bucket) {
   return {
     calls: bucket.calls, pricedCalls: bucket.pricedCalls, unpricedCalls: bucket.unpricedCalls,
@@ -298,9 +355,12 @@ export function createUsageLedger(options = {}) {
     const sessionKey = sessionId || '';
     let sessionBucket = day.sessions[sessionKey];
     if (!sessionBucket) {
-      sessionBucket = { ...emptyBucket(), sessionId, firstAt: at, lastAt: at };
+      sessionBucket = { ...emptyBucket(), sessionId, firstAt: at, lastAt: at, models: [] };
       day.sessions[sessionKey] = sessionBucket;
     }
+    if (!Array.isArray(sessionBucket.models)) sessionBucket.models = [];
+    const modelTag = `${provider}/${model}`.slice(0, 200);
+    if (!sessionBucket.models.includes(modelTag) && sessionBucket.models.length < 32) sessionBucket.models.push(modelTag);
     addBucket(sessionBucket, {
       calls: 1,
       pricedCalls: cost.priced ? 1 : 0,
@@ -356,10 +416,11 @@ export function createUsageLedger(options = {}) {
       for (const [id, bucket] of Object.entries(day.sessions)) {
         let entry = sessionTotals.get(id);
         if (!entry) {
-          entry = { ...emptyBucket(), sessionId: id, firstAt: bucket.firstAt, lastAt: bucket.lastAt };
+          entry = { ...emptyBucket(), sessionId: id, firstAt: bucket.firstAt, lastAt: bucket.lastAt, models: [] };
           sessionTotals.set(id, entry);
         }
         addBucket(entry, bucket);
+        entry.models = [...new Set([...entry.models, ...cleanModelsList(bucket.models)])].slice(0, 32);
         entry.firstAt = Math.min(entry.firstAt, bucket.firstAt);
         entry.lastAt = Math.max(entry.lastAt, bucket.lastAt);
       }
@@ -404,7 +465,98 @@ export function createUsageLedger(options = {}) {
     };
   }
 
-  return { days, importData, record, snapshot };
+  function dayDetail(dateKey) {
+    if (!isDayKey(dateKey)) return null;
+    const day = days.get(dateKey);
+    const models = Object.values(day?.models ?? {})
+      .map(bucket => ({ provider: bucket.provider, model: bucket.model, ...publicBucket(bucket) }))
+      .sort(byCostThenTokens);
+    const providerMap = new Map();
+    for (const bucket of models) {
+      let entry = providerMap.get(bucket.provider);
+      if (!entry) {
+        entry = { ...emptyBucket(), provider: bucket.provider, modelCount: 0 };
+        providerMap.set(bucket.provider, entry);
+      }
+      addBucket(entry, bucket);
+      entry.modelCount += 1;
+    }
+    const providers = [...providerMap.values()].sort(byCostThenTokens);
+    const sessions = Object.values(day?.sessions ?? {})
+      .map(bucket => ({
+        ...publicBucket(bucket), sessionId: bucket.sessionId,
+        firstAt: bucket.firstAt, lastAt: bucket.lastAt, models: cleanModelsList(bucket.models),
+      }))
+      .sort((a, b) => b.lastAt - a.lastAt || b.tokens - a.tokens);
+    return { date: dateKey, ...publicBucket(day ?? emptyBucket()), models, providers, sessions };
+  }
+
+  function monthView(monthKey, atMs = now()) {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(monthKey ?? ''));
+    if (!match || Number(match[1]) < 1970) return null;
+    const at = Number.isFinite(atMs) ? atMs : now();
+    const today = beijingDayKey(at);
+    const year = Number(match[1]);
+    const monthIndex = Number(match[2]) - 1;
+    const firstDate = `${monthKey}-01`;
+    const offset = mondayIndex(firstDate);
+    const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+    const totalCells = Math.ceil((offset + daysInMonth) / 7) * 7;
+    const start = addDays(firstDate, -offset);
+    const cells = [];
+    const monthDays = [];
+    let maxTokens = 0;
+    for (let i = 0; i < totalCells; i += 1) {
+      const date = addDays(start, i);
+      const inMonth = date.slice(0, 7) === monthKey;
+      const day = inMonth ? days.get(date) : undefined;
+      const bucket = publicBucket(day ?? emptyBucket());
+      if (inMonth) maxTokens = Math.max(maxTokens, bucket.tokens);
+      const cell = {
+        date, inMonth, future: date > today,
+        calls: inMonth ? bucket.calls : 0,
+        tokens: inMonth ? bucket.tokens : 0,
+        costCny: inMonth ? bucket.costCny : 0,
+        costUsd: inMonth ? bucket.costUsd : 0,
+        unpricedCalls: inMonth ? bucket.unpricedCalls : 0,
+      };
+      cells.push(cell);
+      if (inMonth && day) monthDays.push({ date, ...bucket });
+    }
+    return { month: monthKey, today, start, weeks: totalCells / 7, cells, days: monthDays, maxTokens };
+  }
+
+  function exportData(range = 'all', atMs = now()) {
+    const at = Number.isFinite(atMs) ? atMs : now();
+    const today = beijingDayKey(at);
+    const bounds = rangeBounds(range, today);
+    const selected = [...days.entries()]
+      .filter(([date]) => bounds.start === null || (date >= bounds.start && date <= bounds.end))
+      .sort(([a], [b]) => a.localeCompare(b));
+    const sessionMap = new Map();
+    const dayRows = selected.map(([date, day]) => {
+      const models = Object.values(day.models).map(bucket => ({
+        provider: bucket.provider, model: bucket.model, ...publicBucket(bucket),
+      }));
+      for (const bucket of Object.values(day.sessions)) {
+        const id = bucket.sessionId || '';
+        let entry = sessionMap.get(id);
+        if (!entry) {
+          entry = { ...emptyBucket(), sessionId: id, firstAt: bucket.firstAt, lastAt: bucket.lastAt, models: [] };
+          sessionMap.set(id, entry);
+        }
+        addBucket(entry, bucket);
+        entry.models = [...new Set([...entry.models, ...cleanModelsList(bucket.models)])].slice(0, 64);
+        entry.firstAt = Math.min(entry.firstAt, bucket.firstAt);
+        entry.lastAt = Math.max(entry.lastAt, bucket.lastAt);
+      }
+      return { date, ...publicBucket(day), models };
+    });
+    const sessions = [...sessionMap.values()].sort((a, b) => b.lastAt - a.lastAt || b.tokens - a.tokens);
+    return { days: dayRows, sessions };
+  }
+
+  return { days, importData, record, snapshot, dayDetail, monthView, exportData };
 }
 
 function byCostThenTokens(a, b) {
@@ -487,6 +639,7 @@ function hydrateDay(record) {
     day.sessions[id] = {
       ...emptyBucket(), sessionId: str(bucket.sessionId),
       firstAt: finiteTime(bucket.firstAt), lastAt: finiteTime(bucket.lastAt),
+      models: cleanModelsList(bucket.models),
     };
     addBucket(day.sessions[id], bucket);
   }
@@ -503,6 +656,7 @@ function mergeDay(target, source) {
   for (const [id, bucket] of Object.entries(source.sessions ?? {})) {
     if (!target.sessions[id]) target.sessions[id] = { ...emptyBucket(), sessionId: bucket.sessionId, firstAt: bucket.firstAt, lastAt: bucket.lastAt };
     addBucket(target.sessions[id], bucket);
+    target.sessions[id].models = [...new Set([...cleanModelsList(target.sessions[id].models), ...cleanModelsList(bucket.models)])].slice(0, 32);
     target.sessions[id].firstAt = Math.min(target.sessions[id].firstAt, bucket.firstAt);
     target.sessions[id].lastAt = Math.max(target.sessions[id].lastAt, bucket.lastAt);
   }

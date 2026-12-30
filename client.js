@@ -2,16 +2,20 @@ window.__ModuleLoader__.load({
   id: 'dsh-api-limit',
   factory(require) {
     const { createElement: h, useEffect, useRef, useState, useSyncExternalStore } = require('react');
+    const { createPortal } = require('react-dom');
     const presets = {
       deepseek: 'DeepSeek 账户余额', openrouterKey: 'OpenRouter 密钥额度', openrouterCredits: 'OpenRouter 账户余额',
       stepfun: '阶跃星辰 账户余额', siliconflowCn: '硅基流动 中国站余额', siliconflowGlobal: 'SiliconFlow 国际站余额',
+      deepseekAccount: 'DeepSeek 登录账户余额（宿主）',
+      moonshot: 'Moonshot / Kimi 开放平台余额', moonshotGlobal: 'Kimi 国际站开放平台余额',
+      zhipuBalance: '智谱开放平台余额', zaiBalance: 'Z.ai 全球开放平台余额',
       general: '通用模板：/user/balance', newapi: 'New API：/api/user/self', sub2api: 'Sub2API：/v1/usage',
       custom: '自定义接口',
     };
     const groups = [
-      { id: 'official', label: '官方', items: ['deepseek'] },
+      { id: 'official', label: '官方', items: ['deepseek', 'deepseekAccount'] },
       { id: 'relay', label: '聚合平台', items: ['openrouterKey', 'openrouterCredits'] },
-      { id: 'balance', label: '余额查询', items: ['stepfun', 'siliconflowCn', 'siliconflowGlobal'] },
+      { id: 'balance', label: '余额查询', items: ['stepfun', 'siliconflowCn', 'siliconflowGlobal', 'moonshot', 'moonshotGlobal', 'zhipuBalance', 'zaiBalance'] },
       { id: 'templates', label: '通用模板', items: ['general', 'newapi', 'sub2api'] },
       { id: 'custom', label: '自定义', items: ['custom'] },
     ];
@@ -38,7 +42,7 @@ window.__ModuleLoader__.load({
       { id: 'providers', label: '按服务商' },
       { id: 'sessions', label: '按会话' },
     ];
-    const packageVersion = '1.7.0'; // Keep in sync with package.json when releasing.
+    const packageVersion = '1.8.0'; // Keep in sync with package.json when releasing.
     const footerDictionaries = {
       'zh-CN': {
         support: '项目支持', star: '点个 Star ⭐', starAccessible: '点个 Star ⭐（在新标签页中打开）',
@@ -51,10 +55,43 @@ window.__ModuleLoader__.load({
     };
     const footerFallback = footerDictionaries['zh-CN'];
     const errors = { invalidEndpoint: '无法解析该接口地址，请检查是否写完整。', endpointNotHttps: '接口地址必须以 https:// 开头。', endpointHasParameters: '接口地址不能携带查询参数（?）、片段（#）或账号密码。', endpointNotPublicName: '接口地址必须使用公网域名，不能用 IP 地址或本机名。', missingEndpoint: '请填写接口基址，或确认该服务商已在 DSH 设置里配置了请求地址。', missingPaths: '请至少填写一个响应字段路径。', invalidPath: '字段路径须以 / 开头。', invalidUserId: 'New API 用户 ID 需为数字。', missingCredential: '凭据引用未配置或未找到。', openDesignCredentialMissing: '未找到 OpenDesign 控制面凭据。请先在本机运行 vela login，或在本页下方手动保存控制面密钥。', invalidCredentialRef: '请输入有效的凭据引用名。', mappingMismatch: '配置的字段不存在或其值不是有效数字。', privateEndpoint: '接口域名指向非公网地址。', timeout: '查询超时。', invalidResponse: '接口响应格式不符合预期。', invalidProvider: '未知的模型服务商。', upstreamStatus: '上游接口拒绝了查询。', notConfigured: '请先保存查询配置。', redirectBlocked: '接口返回了重定向，请填写最终地址。', busy: '该服务商正在查询，或并行查询已达上限。', disabled: '用量查询已关闭，请在设置中启用。', invalidCredential: '凭据内容包含不可发送的字符。', responseTooLarge: '接口响应过大。', networkError: '网络请求失败。', cancelled: '查询已取消。', disabledByToggle: '用量查询已关闭。', invalidRef: '凭据名需以字母或下划线开头，且只含字母、数字与下划线。', invalidSecret: '密钥不能为空，也不能包含空格或非 ASCII 字符。', credentialReadOnly: '该凭据不可写入，请换一个引用名。', invalidOrganization: '请填写智谱团队的组织 ID。', invalidProject: '请填写智谱团队的项目 ID。', invalidWorkspaceId: '工作区 ID 须以字母或数字开头，只含字母、数字、短横线与下划线（最长 128 个字符）。', controlKeyRequired: 'OpenDesign 额度查询需要单独配置控制面密钥及凭据引用，不能使用推理 API Key。', openDesignAccessDenied: 'OpenDesign 拒绝了查询，请检查控制面密钥是否有效、是否拥有该工作区权限，以及工作区 ID 是否正确。', workspaceUnavailable: '无法确定 OpenDesign 的默认工作区，请确认控制面密钥可访问有效工作区，或直接填写工作区 ID。', noActivePlan: 'OpenDesign 当前工作区没有生效的 Token Plan 订阅。', missingScript: '请填写查询脚本。', scriptTooLong: '脚本过长（上限 20000 字符）。', invalidScript: '脚本格式不正确：需要是用圆括号包住、包含 request 与 extractor 的对象。', missingBaseUrl: '请填写脚本使用的接口基址。', scriptFailed: '脚本执行失败。', invalidAlert: '预警值无效，请检查范围与单位。' };
-    const empty = () => ({ kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '', url: '', userId: '', unit: '', paths: {}, script: '', baseUrl: '', workspaceId: '' });
+    Object.assign(errors, {
+      invalidBudget: '预算金额必须是大于 0 的数字，币种只能是 CNY 或 USD。',
+      invalidQueryParam: '查询参数名须以字母或下划线开头，只含字母、数字、点、下划线或短横线。',
+      invalidMonth: '月份格式无效，应为 YYYY-MM。',
+      invalidDay: '日期格式无效，应为真实的 YYYY-MM-DD。',
+      credentialEcho: '上游响应中出现了本次发送的凭据内容，已拦截且未写入缓存。',
+      deepseekAccountUnsupported: '当前宿主未提供登录账户余额服务，请改用 API Key 余额查询。',
+      deepseekAccountSignedOut: '尚未登录 DeepSeek 账户，或登录已退出。请先在宿主账号设置中登录。',
+      deepseekAccountUnavailable: '宿主账户余额暂时不可用，请稍后手动重试。',
+      deepseekAccountMetadata: '缺少查询账户余额所需的客户端环境信息。',
+      arkCliNativeRequired: '请填写官方 arkcli 原生二进制文件的绝对路径（不要填写 .cmd、.bat、.ps1 或 .js 启动脚本）。',
+      arkCliNotConfigured: '请填写有效的 Ark CLI profile 名称（1–64 位字母、数字、点、下划线或短横线）。',
+      arkCliNotFound: '未找到指定的 arkcli 可执行文件，请检查路径。',
+      arkCliNoSubscription: '该 Ark CLI profile 对应账号没有个人 Coding Plan 订阅。',
+      arkCliQueryFailed: 'arkcli 查询失败、超时或返回了不可识别的结果，请先在终端确认该 profile 可正常查询。',
+      hostCreditsUnsupported: '当前宿主未提供 CreditBalance 积分服务（未安装或未启用对应账号池插件）。',
+      hostCreditsUnsupportedProvider: '宿主积分服务不支持该服务商的积分查询。',
+      hostCreditsUnavailable: '宿主积分服务未返回可读的积分余额，不会按 0 处理。',
+      hostCreditsNoAccount: '宿主积分服务返回的账号列表为空，请先完成对应账号池配置。',
+      qianwenNetwork: '无法连接千问官方授权或额度服务，请检查网络。',
+      qianwenUnauthorized: '千问授权已失效或未授权，请重新连接账户。',
+      qianwenRateLimited: '千问接口请求过于频繁，请稍后重试。',
+      qianwenUnavailable: '千问服务暂时不可用，请稍后重试。',
+      qianwenInvalidResponse: '千问返回了无法识别的响应，未写入额度。',
+      qianwenNoPending: '当前没有待确认的授权，请重新点击「连接千问账户」。',
+      qianwenPlanMissing: '授权成功，但千问未返回个人套餐与用量数据。请在官方控制台核对账号与订阅状态。',
+    });
+    const empty = () => ({
+      kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '', url: '', userId: '', unit: '', paths: {},
+      script: '', baseUrl: '', workspaceId: '', queryParam: '', arkExecutable: '', arkProfile: '',
+    });
     const OPEN_DESIGN_DEFAULT_REF = 'OPENDESIGN_CONTROL_KEY';
 
     function selectPlanPreset(current, preset) {
+      if (preset === 'qianwen' || preset === 'arkCli' || preset === 'hostCredits') {
+        return { ...current, preset, ref: '' };
+      }
       const openDesign = preset === 'openDesign';
       const wasOpenDesign = current.preset === 'openDesign';
       const ref = openDesign
@@ -80,7 +117,7 @@ window.__ModuleLoader__.load({
     const DOCK_HOST_STYLE = 'style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]';
 
     const STYLE_ID = 'dsh-api-limit-style';
-    const STYLE_VERSION = 'dsh-api-limit@1.0.8';
+    const STYLE_VERSION = 'dsh-api-limit@1.0.9';
     const styles = `
 .dshal{--dshal-r:14px;--dshal-text:var(--dsw-alias-label-primary,currentColor);--dshal-muted:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 62%,transparent));--dshal-accent:var(--dsw-alias-brand-primary,#4f7cff);--dshal-action:#2563eb;--dshal-action-hover:#1d4ed8;--dshal-action-active:#1e40af;--dshal-on-action:#ffffff;--dshal-switch-off:#8e8e93;--dshal-focus:#2563eb;--dshal-ok:var(--dsw-alias-state-success-primary,#2f9e68);--dshal-warn:var(--dsw-alias-state-warn-primary,#b8860b);--dshal-err:var(--dsw-alias-state-error-primary,#cf4b4b);--dshal-idle:var(--dsw-alias-state-idle-primary,color-mix(in srgb,currentColor 45%,transparent));--dshal-s1:var(--dsw-alias-bg-layer-1,color-mix(in srgb,currentColor 4%,transparent));--dshal-s2:var(--dsw-alias-bg-layer-2,color-mix(in srgb,currentColor 7%,transparent));--dshal-w:400;--dshal-wb:600;color:var(--dshal-text);font-weight:var(--dshal-w);font-variant-numeric:tabular-nums;text-wrap:pretty}
 .dshal[data-scheme=dark]{--dshal-focus:#60a5fa;--dshal-w:360;--dshal-wb:560}
@@ -89,7 +126,7 @@ window.__ModuleLoader__.load({
 .dshal-page>.dshal-head .dshal-title{font-size:1.16rem;letter-spacing:-.012em}
 .bt-settings .dshal-page-title{display:none}
 .dshal-card{display:grid;gap:14px;padding:16px 18px;border-radius:var(--dshal-r);background:var(--dshal-s1);box-shadow:0 1px 0 color-mix(in srgb,#000 4%,transparent),0 18px 40px -32px color-mix(in srgb,#000 45%,transparent)}
-.dshal-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.dshal-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .dshal-head-text{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}
 .dshal-title{margin:0;font-size:.98rem;font-weight:var(--dshal-wb);letter-spacing:.005em}
 .dshal-card .dshal-head .dshal-title{display:flex;align-items:center}
@@ -114,6 +151,8 @@ window.__ModuleLoader__.load({
 .dshal-switch::after{content:"";position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:var(--dshal-on-action);box-shadow:0 1px 2px rgba(0,0,0,.28);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
 .dshal-switch[aria-checked=true]::after{transform:translateX(17px)}
 .dshal-tabs{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--dshal-s2);max-width:100%;width:fit-content;justify-self:start;flex-wrap:wrap}
+.dshal-nowrap-tabs{flex-wrap:nowrap;flex:0 0 auto}
+.dshal-nowrap-tabs .dshal-tab{white-space:nowrap}
 .dshal-tab{padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--dshal-muted);font:inherit;font-size:.84rem;cursor:pointer;transition:color .16s ease,background .18s ease}
 .dshal-tab:hover{color:var(--dshal-text)}
 .dshal-tab[aria-selected=true],.dshal-tab[aria-pressed=true]{background:color-mix(in srgb,var(--dshal-action) 22%,var(--dshal-s1));color:var(--dshal-text);box-shadow:0 1px 2px rgba(0,0,0,.14)}
@@ -156,6 +195,10 @@ window.__ModuleLoader__.load({
 .dshal-status[data-tone=ok]{color:var(--dshal-ok)}
 .dshal-status[data-tone=warn]{color:var(--dshal-warn)}
 .dshal-status[data-tone=err]{color:var(--dshal-err)}
+.dshal-dirty-banner{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--dshal-warn) 13%,var(--dshal-s1));color:var(--dshal-warn);font-size:.82rem;line-height:1.5;text-wrap:pretty}
+.dshal-dirty-banner strong{font-weight:var(--dshal-wb);white-space:nowrap}
+.dshal-dirty-save{box-shadow:0 0 0 3px color-mix(in srgb,var(--dshal-action) 32%,transparent)}
+.dshal-dirty-save:not(:disabled):hover{box-shadow:0 0 0 4px color-mix(in srgb,var(--dshal-action) 42%,transparent)}
 .dshal-metrics{display:grid;gap:1px;margin:0;border-radius:11px;overflow:hidden;background:color-mix(in srgb,var(--dshal-text) 7%,transparent)}
 .dshal-metric{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 12px;background:var(--dshal-s1)}
 .dshal-metric dt{color:var(--dshal-muted);font-size:.82rem}
@@ -249,9 +292,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 .dshal-usage-meta{color:var(--dshal-muted);font-size:.78rem;line-height:1.5}
 .dshal-usage-range-note{display:flex;gap:4px 14px;flex-wrap:wrap;margin:0;color:var(--dshal-muted);font-size:.78rem;line-height:1.5}
 .dshal-usage-range-note b{font-weight:var(--dshal-wb);color:var(--dshal-text)}
-.dshal-usage-kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
+.dshal-usage-kpis{display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.dshal-token-parts{display:flex;flex-wrap:wrap;gap:2px 10px}
+.dshal-token-parts>span{white-space:nowrap}
 .dshal-usage-kpi{display:grid;gap:6px;align-content:start;min-width:0;padding:12px 13px;border-radius:12px;background:var(--dshal-s2)}
-.dshal-usage-kpi[data-primary=true]{background:color-mix(in srgb,var(--dshal-accent) 12%,var(--dshal-s2));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dshal-accent) 28%,transparent)}
+.dshal-usage-kpi[data-primary=true]{background:color-mix(in srgb,var(--dshal-action) 10%,var(--dshal-s2));box-shadow:none}
 .dshal-usage-kpi-label{color:var(--dshal-muted);font-size:.76rem;line-height:1.3}
 .dshal-usage-kpi-value{font-size:1.42rem;font-weight:var(--dshal-wb);letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
 .dshal-usage-kpi-sub{color:var(--dshal-muted);font-size:.71rem;line-height:1.55;overflow-wrap:anywhere}
@@ -265,8 +310,9 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 .dshal-heat-weekdays{display:grid;grid-template-rows:repeat(7,1fr);gap:4px;width:14px;color:var(--dshal-muted);font-size:.64rem;line-height:1;text-align:right}
 .dshal-heat-weekdays span{display:flex;align-items:center;justify-content:flex-end}
 .dshal-heat-grid{display:grid;grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;flex:1;min-width:0}
-.dshal-heat-cell{aspect-ratio:1;border-radius:3px;background:color-mix(in srgb,var(--dshal-text) 5%,transparent);transition:transform .12s ease}
-.dshal-heat-cell:hover{transform:scale(1.12)}
+.dshal-heat-cell{aspect-ratio:1;padding:0;border:0;border-radius:3px;background:color-mix(in srgb,var(--dshal-text) 5%,transparent);font:inherit;cursor:pointer;transition:transform .12s ease}
+.dshal-heat-cell:hover:not(:disabled){transform:scale(1.12)}
+.dshal-heat-cell:disabled{cursor:default}
 .dshal-heat-cell[data-level="1"]{background:color-mix(in srgb,var(--dshal-accent) 24%,transparent)}
 .dshal-heat-cell[data-level="2"]{background:color-mix(in srgb,var(--dshal-accent) 44%,transparent)}
 .dshal-heat-cell[data-level="3"]{background:color-mix(in srgb,var(--dshal-accent) 68%,transparent)}
@@ -283,7 +329,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 .dshal-usage-heat-stat span{color:var(--dshal-muted);min-width:0}
 .dshal-usage-heat-stat b{font-weight:var(--dshal-wb);text-align:right;overflow-wrap:anywhere}
 .dshal-usage-chart{display:flex;gap:3px;align-items:stretch;min-height:150px;overflow-x:auto;padding:2px 1px 0}
-.dshal-usage-col{display:flex;flex-direction:column;flex:1 0 12px;min-width:12px;gap:5px}
+.dshal-usage-col{display:flex;flex-direction:column;flex:1 0 12px;min-width:12px;gap:5px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .dshal-usage-plot{display:flex;align-items:flex-end;height:112px;border-bottom:1px solid color-mix(in srgb,var(--dshal-text) 12%,transparent);padding:0 1px}
 .dshal-usage-bar{width:100%;border-radius:4px 4px 2px 2px;background:linear-gradient(180deg,color-mix(in srgb,var(--dshal-accent) 70%,#fff),var(--dshal-accent));transition:opacity .15s ease}
 .dshal-usage-col:hover .dshal-usage-bar{opacity:.75}
@@ -326,6 +372,59 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
 .dshal-usage-card-head .dshal-dock-name{flex:1 1 auto;font-size:.98em;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .dshal-usage-card .dshal-dock-card-value{max-width:68%}
 @media (prefers-reduced-motion:reduce){.dshal,.dshal *{transition-duration:.01ms!important;animation-duration:.01ms!important}.dshal-dock-spinner{animation:none!important}}
+.dshal-toolbar-side{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dshal-unit-picker{display:inline-flex;align-items:center;gap:6px;color:var(--dshal-muted);font-size:.76rem}
+.dshal-unit-picker .dshal-input{width:auto;padding:4px 8px;font-size:.78rem}
+.dshal-tariff-badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:var(--dshal-s2);color:var(--dshal-text);font-size:.74rem;white-space:nowrap}
+.dshal-budget{display:grid;gap:8px;padding:11px 12px;border-radius:11px;background:color-mix(in srgb,var(--dshal-text) 3.5%,var(--dshal-s1))}
+.dshal-budget-row{display:grid;gap:5px;font-size:.8rem}
+.dshal-budget-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.dshal-budget-level[data-level=warning]{color:var(--dshal-warn)}
+.dshal-budget-level[data-level=critical]{color:var(--dshal-err)}
+.dshal-budget-bar{height:5px;border-radius:999px;background:color-mix(in srgb,var(--dshal-text) 8%,transparent);overflow:hidden}
+.dshal-budget-bar>span{display:block;height:100%;border-radius:inherit;background:var(--dshal-accent)}
+.dshal-budget-bar>span[data-level=warning]{background:var(--dshal-warn)}
+.dshal-budget-bar>span[data-level=critical]{background:var(--dshal-err)}
+.dshal-month-wrap{display:grid;gap:12px;max-width:640px}
+.dshal-month-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dshal-month-title{font-size:.95rem;font-weight:var(--dshal-wb);font-variant-numeric:tabular-nums}
+.dshal-month-weekdays,.dshal-month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.dshal-month-weekdays{color:var(--dshal-muted);font-size:.74rem;text-align:center}
+.dshal-month-cell{min-height:66px;display:grid;gap:4px;align-content:space-between;padding:7px 8px;border:0;border-radius:10px;background:color-mix(in srgb,var(--dshal-text) 5%,transparent);color:var(--dshal-text);font:inherit;text-align:left;cursor:pointer;transition:transform .14s ease,box-shadow .14s ease}
+.dshal-month-cell:hover:not(:disabled){transform:translateY(-1px)}
+.dshal-month-cell[data-level="1"]{background:color-mix(in srgb,var(--dshal-action) 18%,var(--dshal-s1))}
+.dshal-month-cell[data-level="2"]{background:color-mix(in srgb,var(--dshal-action) 32%,var(--dshal-s1))}
+.dshal-month-cell[data-level="3"]{background:color-mix(in srgb,var(--dshal-action) 46%,var(--dshal-s1))}
+.dshal-month-cell[data-level="4"]{background:var(--dshal-action)}
+.dshal-month-cell[data-level="4"] .dshal-month-day,.dshal-month-cell[data-level="4"] .dshal-month-val{color:#ffffff;opacity:1}
+.dshal-month-cell[data-level="4"] .dshal-month-day{text-decoration-color:#ffffff}
+.dshal-month-cell[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--dshal-focus)}
+.dshal-month-cell:disabled{cursor:default}
+.dshal-month-pad{min-height:66px;border-radius:10px}
+.dshal-month-day{font-size:.8rem;font-weight:var(--dshal-wb)}
+.dshal-month-cell[data-today=true] .dshal-month-day{text-decoration:underline;text-underline-offset:3px}
+.dshal-month-val{font-size:.7rem;color:var(--dshal-text);opacity:.82}
+.dshal-day-detail{display:grid;gap:12px;padding:14px;border-radius:12px;background:var(--dshal-s2)}
+.dshal-entry-list{display:grid;gap:9px;padding:11px 12px;border-radius:11px;background:color-mix(in srgb,var(--dshal-text) 3%,var(--dshal-s1))}
+.dshal-entry-row{display:flex;align-items:center;gap:9px;font-size:.84rem;color:var(--dshal-text);cursor:pointer}
+.dshal-entry-row input{accent-color:var(--dshal-action);width:16px;height:16px;flex:0 0 auto}
+.dshal-export-actions{display:flex;gap:8px;flex-wrap:wrap}
+.dshal-token-count{cursor:default;border-radius:4px}
+.dshal-sidebar-stack{display:grid;gap:6px;width:100%}
+.dshal-launcher{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 11px;border:0;border-radius:10px;background:var(--dshal-s1);color:var(--dshal-text);font:inherit;font-size:.8rem;cursor:pointer;text-align:left}
+.dshal-launcher:hover{background:var(--dshal-s2)}
+.dshal-float-btn{position:fixed;right:16px;bottom:16px;z-index:900;width:auto;box-shadow:0 8px 24px -12px color-mix(in srgb,#000 45%,transparent)}
+.dshal-popover{position:fixed;z-index:901;left:16px;bottom:16px;width:min(680px,calc(100vw - 32px));max-height:82vh;overflow:auto;padding:14px;border-radius:16px;background:var(--dshal-s1);color:var(--dshal-text);box-shadow:0 18px 48px -18px color-mix(in srgb,#000 50%,transparent)}
+.dshal-popover:focus-visible{outline:2px solid var(--dshal-focus);outline-offset:2px}
+.dshal-popover.dshal-floating-panel{left:auto;right:16px;bottom:62px;width:min(680px,calc(100vw - 32px))}
+.dshal-popover-head{display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:-14px;background:var(--dshal-s1);padding:4px 0 10px;z-index:1}
+.dshal-center{display:grid;gap:14px;min-width:0}
+.dshal-account-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dshal-account-select{max-width:280px}
+.dshal-main-host{height:100%;min-height:0;overflow:auto;padding:20px 24px}
+.dshal-main-host .dshal-center{max-width:960px;margin:0 auto}
+@media (max-width:640px){.dshal-popover,.dshal-popover.dshal-floating-panel{left:12px!important;right:12px;bottom:12px;width:auto}.dshal-month-cell{min-height:52px;padding:5px}.dshal-month-val{display:none}.dshal-month-pad{min-height:52px}.dshal-main-host{padding:14px 12px}.dshal-usage-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.dshal-month-cell:hover:not(:disabled){transform:none}}
 `;
 
     function ensureStyles() {
@@ -486,6 +585,63 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       return 'warn';
     }
 
+    /** Structural equality with undefined keys treated as absent, for dirty detection. */
+    function stableEqual(left, right) {
+      if (left === right) return true;
+      if (Array.isArray(left) || Array.isArray(right)) {
+        if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+        return left.every((item, index) => stableEqual(item, right[index]));
+      }
+      if (left && right && typeof left === 'object' && typeof right === 'object') {
+        const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+        for (const key of keys) {
+          if (left[key] === undefined && right[key] === undefined) continue;
+          if (!stableEqual(left[key], right[key])) return false;
+        }
+        return true;
+      }
+      return false;
+    }
+
+    const unsavedGuards = new Set();
+    function hasUnsavedChanges() {
+      for (const guard of unsavedGuards) {
+        try { if (guard()) return true; } catch {}
+      }
+      return false;
+    }
+    function confirmDiscardUnsaved() {
+      if (!hasUnsavedChanges()) return true;
+      if (typeof window === 'undefined' || typeof window.confirm !== 'function') return true;
+      return window.confirm('当前有未保存的改动，直接离开将丢失这些改动。确定离开吗？');
+    }
+    function useUnsavedGuard(dirty) {
+      useEffect(() => {
+        if (!dirty) return undefined;
+        const guard = () => true;
+        unsavedGuards.add(guard);
+        return () => unsavedGuards.delete(guard);
+      }, [dirty]);
+    }
+    function dirtyBanner(id, label, action) {
+      return h('div', {
+        key: 'dirty-banner', id, className: 'dshal-dirty-banner',
+        role: 'status', 'aria-live': 'polite', 'data-unsaved': 'true',
+      },
+        h('strong', null, `未保存：${label}`),
+        h('span', null, `有尚未保存的新改动，请点击「${action}」后才会生效；直接离开将丢失这些改动。`));
+    }
+
+    function alertKey(value) {
+      const threshold = value?.balanceThreshold;
+      const percent = value?.planPercent;
+      return JSON.stringify([
+        threshold === null || threshold === undefined || threshold === '' ? '' : String(threshold),
+        value?.balanceUnit ?? '',
+        percent === null || percent === undefined || percent === '' ? '' : String(percent),
+      ]);
+    }
+
     function useFooterText() {
       const locale = typeof pluginContext?.get === 'function' ? pluginContext.get('locale') : null;
       const getSnapshot = () => locale?.getSnapshot?.() ?? null;
@@ -528,6 +684,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       return data;
     }
 
+    function clientMetaPayload() {
+      const locale = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'zh-CN';
+      return { locale, timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60 };
+    }
+
     function field(label, value, change, options, extra, hint) {
       const props = { value, onChange: event => change(event.target.value), className: 'dshal-input', ...extra };
       return h('label', { key: label, className: 'dshal-field' },
@@ -539,8 +700,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
     }
 
     function chips(items, active, onPick) {
-      return h('div', { className: 'dshal-tabs', role: 'tablist' }, items.map(({ id, label }) => h('button', {
-        key: id, type: 'button', role: 'tab', 'aria-selected': id === active, className: 'dshal-tab',
+      return h('div', { className: 'dshal-tabs', role: 'group' }, items.map(({ id, label }) => h('button', {
+        key: id, type: 'button', 'aria-pressed': id === active, className: 'dshal-tab',
         onClick: () => onPick(id),
       }, label)));
     }
@@ -690,6 +851,568 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           '上次 ', h('b', null, last.priced ? formatCny(last.cny) : '未计价'), ` · ${last.model || '未知模型'}`));
     }
 
+    const TOKEN_UNIT_KEY = 'dsh-api-limit:token-unit:v1';
+    const ENTRY_NAV_KEY = 'dsh-api-limit:nav-entry:v1';
+    const ENTRY_FLOAT_KEY = 'dsh-api-limit:floating-entry:v1';
+    const FOLLOW_KEY = 'dsh-api-limit:follow-session:v1';
+    const MANUAL_ACCOUNT_KEY = 'dsh-api-limit:selected-account:v1';
+
+    let sidebarLauncherVisible = true;
+    const sidebarVisibilityListeners = new Set();
+    function subscribeSidebarVisibility(listener) {
+      sidebarVisibilityListeners.add(listener);
+      return () => sidebarVisibilityListeners.delete(listener);
+    }
+    function setSidebarLauncherVisible(value) {
+      sidebarLauncherVisible = value !== false;
+      for (const listener of sidebarVisibilityListeners) listener();
+    }
+    function syncSidebarVisibility(settings) {
+      if (!settings || settings.showSidebarLauncher === undefined) return;
+      setSidebarLauncherVisible(settings.showSidebarLauncher);
+    }
+
+    function localStore() {
+      try { return typeof window !== 'undefined' ? window.localStorage ?? null : null; } catch { return null; }
+    }
+
+    function readTokenUnit(storage = localStore()) {
+      try { return storage?.getItem(TOKEN_UNIT_KEY) === 'chinese' ? 'chinese' : 'international'; } catch { return 'international'; }
+    }
+
+    function writeTokenUnit(value, storage = localStore()) {
+      try { storage?.setItem(TOKEN_UNIT_KEY, value === 'chinese' ? 'chinese' : 'international'); } catch {}
+      return value === 'chinese' ? 'chinese' : 'international';
+    }
+
+    let sharedTokenUnit = readTokenUnit();
+    const tokenUnitListeners = new Set();
+    function subscribeTokenUnit(listener) {
+      tokenUnitListeners.add(listener);
+      return () => tokenUnitListeners.delete(listener);
+    }
+    function useTokenUnit() {
+      const [value, setValue] = useState(() => sharedTokenUnit);
+      useEffect(() => subscribeTokenUnit(() => setValue(sharedTokenUnit)), []);
+      return value;
+    }
+    function setTokenUnitPref(value) {
+      sharedTokenUnit = writeTokenUnit(value);
+      for (const listener of tokenUnitListeners) listener();
+    }
+
+    function formatTokenCount(value, unit = 'international') {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
+      const full = Math.round(value).toLocaleString('zh-CN');
+      const zh = unit === 'chinese';
+      if (value < (zh ? 10_000 : 1_000)) return full;
+      const units = zh
+        ? [[1e4, '万'], [1e6, '百万'], [1e7, '千万'], [1e8, '亿'], [1e12, '万亿']]
+        : [[1e3, 'K'], [1e6, 'M'], [1e9, 'B'], [1e12, 'T']];
+      let index = 0;
+      while (index + 1 < units.length && value >= units[index + 1][0]) index += 1;
+      while (index + 1 < units.length
+        && Number((value / units[index][0]).toFixed(2)) * units[index][0] >= units[index + 1][0]) index += 1;
+      return `${Number((value / units[index][0]).toFixed(2))}${units[index][1]}`;
+    }
+
+    function TokenCount({ value, unit = 'international', className, focusable = true }) {
+      const full = typeof value === 'number' && Number.isFinite(value) && value >= 0
+        ? Math.round(value).toLocaleString('zh-CN') : '—';
+      const compact = formatTokenCount(value, unit);
+      const label = full === '—' ? full : `${full} Token`;
+      return h('span', {
+        className: `dshal-token-count${className ? ` ${className}` : ''}`,
+        title: label, 'aria-label': label,
+        tabIndex: focusable && compact !== full ? 0 : undefined,
+      }, compact);
+    }
+
+    function shiftMonth(monthKey, delta) {
+      const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(monthKey ?? ''));
+      if (!match) return monthKey;
+      const shifted = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1 + delta, 1));
+      return shifted.toISOString().slice(0, 7);
+    }
+
+    function currentBeijingMonth() {
+      return new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 7);
+    }
+
+    function formatDurationMinutes(ms) {
+      if (!Number.isFinite(ms) || ms <= 0) return '0 分钟';
+      const total = Math.max(1, Math.round(ms / 60_000));
+      const days = Math.floor(total / 1440);
+      const hours = Math.floor((total % 1440) / 60);
+      const minutes = total % 60;
+      if (days > 0) return `${days} 天${hours > 0 ? ` ${hours} 小时` : ''}`;
+      if (hours > 0) return `${hours} 小时${minutes > 0 ? ` ${minutes} 分` : ''}`;
+      return `${minutes} 分钟`;
+    }
+
+    function formatResetCountdown(resetAt, nowMs = Date.now()) {
+      const ts = typeof resetAt === 'number' ? resetAt : Date.parse(String(resetAt ?? ''));
+      if (!Number.isFinite(ts)) return '';
+      return ts - nowMs <= 0 ? '已到重置时间' : `${formatDurationMinutes(ts - nowMs)}后重置`;
+    }
+
+    const TARIFF_HOLIDAYS_2026 = new Set([
+      '2026-01-01', '2026-01-02', '2026-01-03', '2026-02-15', '2026-02-16', '2026-02-17',
+      '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-21', '2026-04-04', '2026-04-05', '2026-04-06',
+      '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05', '2026-06-19', '2026-06-20',
+      '2026-06-21', '2026-09-25', '2026-09-26', '2026-09-27', '2026-10-01', '2026-10-02', '2026-10-03',
+      '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07',
+    ]);
+
+    function isPeakMinute(atMs) {
+      const date = new Date(atMs + 8 * 3_600_000);
+      const dow = date.getUTCDay();
+      if (dow === 0 || dow === 6 || TARIFF_HOLIDAYS_2026.has(date.toISOString().slice(0, 10))) return false;
+      const hour = date.getUTCHours();
+      return (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18);
+    }
+
+    function tariffWindow(atMs = Date.now()) {
+      const peak = isPeakMinute(atMs);
+      const first = Math.floor(atMs / 60_000) * 60_000 + 60_000;
+      const limit = first + 9 * 86_400_000;
+      let nextAt = limit;
+      for (let t = first; t <= limit; t += 60_000) {
+        if (isPeakMinute(t) !== peak) { nextAt = t; break; }
+      }
+      return { peak, label: peak ? '峰时' : '谷时', nextLabel: peak ? '谷时' : '峰时', nextAt, remainingMs: Math.max(0, nextAt - atMs) };
+    }
+
+    function TariffBadge() {
+      const [nowMs, setNowMs] = useState(() => Date.now());
+      useEffect(() => {
+        const timer = setInterval(() => setNowMs(Date.now()), 60_000);
+        return () => clearInterval(timer);
+      }, []);
+      const info = tariffWindow(nowMs);
+      return h('span', {
+        className: 'dshal-tariff-badge', 'data-peak': info.peak ? 'true' : 'false',
+        title: '按北京时间工作日 09:00–12:00、14:00–18:00 及节假日规则估算，以服务商实际计费时段为准',
+      }, `当前${info.label} · ${formatDurationMinutes(info.remainingMs)}后进入${info.nextLabel}`);
+    }
+
+    function budgetLevelText(level) {
+      return { disabled: '未设置', normal: '正常', warning: '接近预算', critical: '已超预算', unknown: '费用不完整' }[level] ?? '未知';
+    }
+
+    function budgetMoney(value, currency) {
+      return currency === 'USD' ? formatUsd(value) : formatCny(value);
+    }
+
+    function BudgetRow({ period, title, window: budget }) {
+      const currency = budget?.currency ?? 'CNY';
+      const limit = typeof budget?.limit === 'number' ? budget.limit : null;
+      const level = budget?.level ?? 'disabled';
+      const percent = typeof budget?.percent === 'number' && Number.isFinite(budget.percent) ? budget.percent : null;
+      const spendText = limit === null
+        ? '未设置'
+        : `${budgetMoney(budget?.estimatedSpend ?? 0, currency)} / ${budgetMoney(limit, currency)}`;
+      return h('div', { className: 'dshal-budget-row', 'data-budget-period': period, 'data-budget-level': level },
+        h('div', { className: 'dshal-budget-line' },
+          h('strong', null, title),
+          h('span', null, spendText, ' · ', h('b', { className: 'dshal-budget-level', 'data-level': level }, budgetLevelText(level)))),
+        limit !== null && percent !== null && h('div', {
+          className: 'dshal-budget-bar', role: 'progressbar',
+          'aria-label': `${title}使用进度`, 'aria-valuemin': 0, 'aria-valuemax': 100,
+          'aria-valuenow': Math.max(0, Math.min(100, Math.round(percent))),
+        }, h('span', { 'data-level': level, style: { width: `${Math.max(0, Math.min(100, percent)).toFixed(2)}%` } })),
+        limit !== null && budget?.costComplete === false
+          && h('span', { className: 'dshal-sub' },
+            percent !== null && percent >= 100 ? '已知计价金额已超过预算上限。' : '含未计价调用，金额仅为已计价部分，状态不计为正常或接近预算。'));
+    }
+
+    function BudgetBlock({ budgets }) {
+      if (!budgets) return null;
+      const enabled = budgets.daily?.limit != null || budgets.monthly?.limit != null;
+      return h('div', { className: 'dshal-budget', 'aria-label': '日/月费用预算' },
+        enabled
+          ? h(BudgetRow, { period: 'daily', title: '每日预算（今日）', window: budgets.daily })
+          : h('p', { className: 'dshal-sub' }, '每日 / 每月费用预算未设置，可在「全局设置」中开启（80% 提醒、100% 标记超出）。'),
+        enabled && h(BudgetRow, { period: 'monthly', title: '每月预算（本月）', window: budgets.monthly }));
+    }
+
+    function QianwenConnect() {
+      const [info, setInfo] = useState(null);
+      const [flow, setFlow] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [notice, setNotice] = useState('');
+      useEffect(() => {
+        let alive = true;
+        call('qianwenAuth', { op: 'status' }).then(data => { if (alive) setInfo(data.auth); })
+          .catch(error => { if (alive) setNotice(error.message); });
+        return () => { alive = false; };
+      }, []);
+      async function runOp(op) {
+        if (busy) return;
+        setBusy(true);
+        setNotice('');
+        try {
+          const data = await call('qianwenAuth', { op });
+          const result = data.auth ?? {};
+          if (op === 'start') {
+            if (result.status !== 'pending' || typeof result.verificationUrl !== 'string') {
+              throw new Error(result.status === 'busy' ? '已有授权操作正在进行，请稍候。' : '未能启动授权，请稍后重试。');
+            }
+            const target = new URL(result.verificationUrl);
+            if (target.origin !== 'https://account.qianwenai.com' || target.username || target.password) {
+              throw new Error('授权地址不是官方验证域名，已阻止打开。');
+            }
+            setFlow({
+              verificationUrl: target.href, interval: result.interval || 5,
+              deadline: Date.now() + (result.expiresIn || 300) * 1000,
+            });
+            setNotice('已生成授权请求，请在打开的千问官方页面确认授权。');
+            try { window.open(target.href, '_blank', 'noopener,noreferrer'); } catch {}
+          } else if (op === 'poll') {
+            if (result.status === 'connected') {
+              setFlow(null);
+              setNotice('千问账户已连接，凭据已保存到 DSH 凭据库。');
+            } else if (result.status === 'pending') {
+              setNotice('尚未完成授权，请在千问官方页面确认后再试。');
+            } else if (result.status === 'denied') {
+              setFlow(null);
+              setNotice('授权已被拒绝。');
+            } else if (result.status === 'expired') {
+              setFlow(null);
+              setNotice('授权已过期，请重新点击「连接千问账户」。');
+            } else {
+              setNotice(`授权检查未通过（${result.status}）。`);
+            }
+            call('qianwenAuth', { op: 'status' }).then(res => setInfo(res.auth)).catch(() => {});
+          } else if (op === 'disconnect') {
+            setFlow(null);
+            setNotice(result.status === 'disconnected' ? '已移除本机保存的千问授权（不会撤销服务端授权）。' : `移除结果：${result.status}`);
+            const refreshed = await call('qianwenAuth', { op: 'status' });
+            setInfo(refreshed.auth);
+          } else if (result.status === 'failed') {
+            setNotice(errors[result.code] ?? '授权请求失败，请重试。');
+          }
+        } catch (error) {
+          setNotice(error.message);
+        } finally {
+          setBusy(false);
+        }
+      }
+      useEffect(() => {
+        if (!flow) return undefined;
+        let active = true;
+        const check = async () => {
+          if (Date.now() >= flow.deadline) {
+            if (active) { setFlow(null); setNotice('授权已过期，请重新连接。'); }
+            return;
+          }
+          try {
+            const data = await call('qianwenAuth', { op: 'poll' });
+            if (!active) return;
+            if (data.auth?.status === 'connected') {
+              setFlow(null);
+              setNotice('千问账户已连接。');
+              const status = await call('qianwenAuth', { op: 'status' });
+              if (active) setInfo(status.auth);
+            } else if (['denied', 'expired'].includes(data.auth?.status)) {
+              setFlow(null);
+              setNotice(data.auth.status === 'denied' ? '授权已被拒绝。' : '授权已过期，请重新连接。');
+            }
+          } catch {}
+        };
+        const timer = setInterval(check, Math.max(2, Number(flow.interval) || 5) * 1000);
+        return () => { active = false; clearInterval(timer); };
+      }, [flow?.deadline]);
+      return h('div', { className: 'dshal-fieldset' },
+        h('strong', null, '千问个人版订阅授权'),
+        h('p', { className: 'dshal-sub' }, info?.configured
+          ? `已在本机凭据库保存千问授权${info.expiresAt ? `（有效期至 ${new Date(info.expiresAt).toLocaleString()}）` : ''}。`
+          : '未保存千问授权。授权令牌只保存在 DSH 凭据服务中，不会发送到浏览器或用于模型推理。'),
+        h('p', { className: 'dshal-sub' }, '仅支持中国区个人版 Token Plan，使用官方 CLI 的接口；不会回退借用推理 API Key。'),
+        h('div', { className: 'dshal-actions' },
+          h('button', { type: 'button', disabled: busy, className: 'dshal-btn dshal-btn-primary', onClick: () => void runOp('start') }, busy ? '处理中…' : '连接千问账户'),
+          h('button', { type: 'button', disabled: busy, className: 'dshal-btn', onClick: () => void runOp('poll') }, '已授权，检查连接'),
+          info?.configured && h('button', { type: 'button', disabled: busy, className: 'dshal-btn dshal-btn-text dshal-btn-danger', onClick: () => void runOp('disconnect') }, '移除本机授权')),
+        flow && h('div', { className: 'dshal-fieldset' },
+          h('a', { href: flow.verificationUrl, target: '_blank', rel: 'noopener noreferrer' }, '打开千问官方授权页 ↗')),
+        notice && h('p', { className: 'dshal-status', role: 'status' }, notice));
+    }
+
+    function DayDetail({ day, unit, providerNames = {}, onClose }) {
+      const titles = readSessionTitleMap();
+      const tokens = Number(day.tokens) || 0;
+      const hitRate = cacheHitRate(day);
+      const models = Array.isArray(day.models) ? day.models : [];
+      const sessions = (Array.isArray(day.sessions) ? day.sessions : []).filter(item => item.sessionId).slice(0, 8);
+      return h('section', { className: 'dshal-day-detail', 'data-date': day.date, 'aria-label': `${day.date} 当日明细` },
+        h('div', { className: 'dshal-head' },
+          h('strong', null, `${day.date} 用量明细`),
+          onClose && h('button', { type: 'button', className: 'dshal-btn dshal-btn-ghost', onClick: onClose }, '收起明细')),
+        h('p', { className: 'dshal-sub' },
+          '总 Token ', h(TokenCount, { value: tokens, unit }),
+          ` · ${formatInt(Number(day.calls) || 0)} 次调用 · 缓存命中率 ${hitRate === null ? '—' : formatPercent(hitRate)} · ${usageCostText(day)}`),
+        (Number(day.calls) || 0) === 0
+          ? h('p', { className: 'dshal-sub' }, '当天没有记录到模型调用。')
+          : h('div', { className: 'dshal-usage-list' },
+            models.map((item, index) => {
+              const rowTokens = Number(item.tokens) || 0;
+              const width = tokens > 0 ? Math.min(100, (rowTokens / tokens) * 100) : 0;
+              return h('div', { key: `${item.provider}/${item.model}/${index}`, className: 'dshal-usage-row' },
+                h('div', { className: 'dshal-usage-row-head' },
+                  h('span', { className: 'dshal-usage-row-name' }, item.model || '未知模型',
+                    h('span', { className: 'dshal-usage-row-sub' }, ' · ', providerNames[item.provider] || item.provider || '未知服务商')),
+                  h('span', { className: 'dshal-usage-row-cost', title: `${formatInt(rowTokens)} Token` },
+                    h(TokenCount, { value: rowTokens, unit }))),
+                h('div', { className: 'dshal-usage-row-facts' },
+                  h('span', null, `输入 ${formatTokenCount(item.inputTokens, unit)} · 输出 ${formatTokenCount(item.outputTokens, unit)} · 缓存读 ${formatTokenCount(item.cacheReadTokens, unit)}`),
+                  h('span', null, `${formatInt(Number(item.calls) || 0)} 次调用`),
+                  (Number(item.unpricedCalls) || 0) > 0 && h('span', null, `未计价 ${formatInt(item.unpricedCalls)} 次`)),
+                h('div', { className: 'dshal-usage-bars2', 'aria-hidden': 'true' },
+                  h('span', { className: 'dshal-usage-bar2' }, h('span', { style: { width: `${width.toFixed(2)}%` } }))));
+            }),
+            sessions.length > 0 && h('p', { className: 'dshal-sub' },
+              `活跃会话：${sessions.slice(0, 4).map(item => titles.get(item.sessionId) || `会话 ${item.sessionId.slice(0, 8)}`).join('、')}${sessions.length > 4 ? ` 等 ${sessions.length} 个` : ''}`)));
+    }
+
+    function MonthExplorer({ unit }) {
+      const currentMonth = currentBeijingMonth();
+      const [viewMonth, setViewMonth] = useState(currentMonth);
+      const [monthData, setMonthData] = useState(null);
+      const [status, setStatus] = useState('');
+      const [selectedDate, setSelectedDate] = useState(null);
+      const [dayData, setDayData] = useState(null);
+      const [tick, setTick] = useState(0);
+      useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const onUsage = () => setTick(value => value + 1);
+        window.addEventListener('dsh-api-limit:usage', onUsage);
+        return () => window.removeEventListener('dsh-api-limit:usage', onUsage);
+      }, []);
+      useEffect(() => {
+        let alive = true;
+        const controller = new AbortController();
+        setStatus('');
+        call('usageMonth', { month: viewMonth }, controller.signal)
+          .then(data => { if (alive) setMonthData(data.monthData); })
+          .catch(error => { if (alive && !controller.signal.aborted) setStatus(error.message); });
+        return () => { alive = false; controller.abort(); };
+      }, [viewMonth, tick]);
+      useEffect(() => {
+        if (!selectedDate) { setDayData(null); return undefined; }
+        setDayData(null);
+        let alive = true;
+        const controller = new AbortController();
+        call('usageDay', { date: selectedDate }, controller.signal)
+          .then(data => { if (alive) setDayData({ ...data.day, providerNames: data.providerNames }); })
+          .catch(error => { if (alive && !controller.signal.aborted) { setStatus(error.message); setDayData(null); } });
+        return () => { alive = false; controller.abort(); };
+      }, [selectedDate, tick]);
+      const [year, monthNumber] = viewMonth.split('-').map(Number);
+      const cells = monthData?.cells ?? [];
+      return h('div', { className: 'dshal-month-wrap' },
+        h('div', { className: 'dshal-month-nav' },
+          h('div', { className: 'dshal-actions' },
+            h('button', {
+              type: 'button', className: 'dshal-btn dshal-btn-ghost', 'aria-label': '上个月',
+              onClick: () => { setViewMonth(value => shiftMonth(value, -1)); setSelectedDate(null); },
+            }, '‹'),
+            h('span', { className: 'dshal-month-title' }, `${year}年${monthNumber}月`),
+            h('button', {
+              type: 'button', className: 'dshal-btn dshal-btn-ghost', 'aria-label': '下个月',
+              disabled: viewMonth >= currentMonth,
+              onClick: () => { setViewMonth(value => shiftMonth(value, 1)); setSelectedDate(null); },
+            }, '›')),
+          viewMonth !== currentMonth && h('button', {
+            type: 'button', className: 'dshal-btn dshal-btn-ghost',
+            onClick: () => { setViewMonth(currentMonth); setSelectedDate(null); },
+          }, '回到今天')),
+        h('div', { className: 'dshal-month-weekdays', 'aria-hidden': 'true' },
+          ['一', '二', '三', '四', '五', '六', '日'].map(label => h('span', { key: label }, label))),
+        monthData && monthData.month === viewMonth && cells.length > 0
+          ? h('div', { className: 'dshal-month-grid', role: 'group', 'aria-label': `${viewMonth} 月历`, onKeyDown: onMonthGridKeyDown },
+            cells.map(cell => cell.inMonth
+              ? h('button', {
+                key: cell.date, type: 'button', className: 'dshal-month-cell',
+                'data-date': cell.date,
+                'data-level': heatLevel(cell.tokens, monthData.maxTokens || 1),
+                'data-today': cell.date === monthData.today ? 'true' : 'false',
+                'data-future': cell.future ? 'true' : 'false',
+                'aria-pressed': selectedDate === cell.date ? 'true' : 'false',
+                'aria-label': `${cell.date}：${formatInt(cell.calls)} 次调用，${formatInt(cell.tokens)} Token`,
+                title: `${cell.date}：${formatInt(cell.calls)} 次调用，${formatInt(cell.tokens)} Token，${usageCostText(cell)}`,
+                disabled: cell.future,
+                onClick: event => { lastMonthButton = event.currentTarget; setDayData(null); setSelectedDate(cell.date); },
+              },
+                h('span', { className: 'dshal-month-day' }, Number(cell.date.slice(8, 10))),
+                h('span', { className: 'dshal-month-val' }, cell.calls > 0 ? formatTokenCount(cell.tokens, unit) : '—'))
+              : h('span', { key: cell.date, className: 'dshal-month-pad', 'aria-hidden': 'true' })))
+          : h('p', { className: 'dshal-status', role: 'status' }, status || '正在读取月历…'),
+        status && cells.length > 0 && h('p', { className: 'dshal-status', role: 'status', 'data-tone': 'err' }, status),
+        selectedDate
+          ? (dayData && dayData.date === selectedDate
+            ? h(DayDetail, {
+              day: dayData, unit, providerNames: dayData.providerNames,
+              onClose: () => {
+                const target = lastMonthButton;
+                setSelectedDate(null);
+                setDayData(null);
+                setTimeout(() => target?.focus?.(), 0);
+              },
+            })
+            : h('p', { className: 'dshal-status', role: 'status' }, '正在读取当日明细…'))
+          : h('p', { className: 'dshal-sub' }, '点击有数据的日期可查看当天按模型、服务商和会话拆分的明细；未来日期不可选。'));
+    }
+
+    function ExportSection() {
+      const [exportRange, setExportRange] = useState('all');
+      const [busyFormat, setBusyFormat] = useState('');
+      const [status, setStatus] = useState('');
+      async function download(format) {
+        if (busyFormat) return;
+        setBusyFormat(format);
+        setStatus('');
+        try {
+          const data = await call('exportUsage', { format, range: exportRange });
+          const file = data.download;
+          if (!file || typeof file.content !== 'string' || typeof file.filename !== 'string') throw new Error('导出内容为空。');
+          if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+            throw new Error('当前环境不支持浏览器下载。');
+          }
+          const blob = new Blob([file.content], { type: file.mime || 'application/octet-stream' });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = file.filename;
+          anchor.style.display = 'none';
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          setStatus(`已生成 ${file.filename}。`);
+        } catch (error) {
+          setStatus(error.message || '导出失败。');
+        } finally {
+          setBusyFormat('');
+        }
+      }
+      return h(Section, {
+        title: '数据导出',
+        sub: '导出白名单聚合字段；含未计价调用的记录金额留空并保留未计价次数，避免把部分金额当作完整账单。',
+      },
+        h('div', { className: 'dshal-actions' },
+          chips(usageRanges, exportRange, setExportRange),
+          h('div', { className: 'dshal-export-actions' },
+            h('button', { type: 'button', disabled: Boolean(busyFormat), className: 'dshal-btn', onClick: () => void download('dailyCsv') }, busyFormat === 'dailyCsv' ? '导出中…' : '每日明细 CSV'),
+            h('button', { type: 'button', disabled: Boolean(busyFormat), className: 'dshal-btn', onClick: () => void download('sessionsCsv') }, busyFormat === 'sessionsCsv' ? '导出中…' : '会话汇总 CSV'),
+            h('button', { type: 'button', disabled: Boolean(busyFormat), className: 'dshal-btn', onClick: () => void download('json') }, busyFormat === 'json' ? '导出中…' : '完整 JSON'))),
+        h('p', { className: 'dshal-sub' }, 'CSV 带 UTF-8 BOM、公式注入防护与双引号转义。会话 CSV 与 JSON 会在服务端内存中附上当前可见的会话标题（标题可能来自你的输入，分享前请检查），标题不会写入插件账本。'),
+        status && h('p', { className: 'dshal-status', role: 'status' }, status));
+    }
+
+    const entryPrefs = {
+      nav: (() => { try { return localStore()?.getItem(ENTRY_NAV_KEY) === '1'; } catch { return false; } })(),
+      floating: (() => { try { return localStore()?.getItem(ENTRY_FLOAT_KEY) === '1'; } catch { return false; } })(),
+    };
+    const entrySlots = { main: false, nav: false, overlay: false };
+    let entryRevision = 0;
+    const entryListeners = new Set();
+    function publishEntries() {
+      entryRevision += 1;
+      for (const listener of entryListeners) listener();
+    }
+    function subscribeEntries(listener) {
+      entryListeners.add(listener);
+      return () => entryListeners.delete(listener);
+    }
+    function useEntryPrefs() {
+      useSyncExternalStore(subscribeEntries, () => entryRevision, () => 0);
+      return { ...entryPrefs, slots: { ...entrySlots } };
+    }
+    function setEntryPref(which, enabled) {
+      entryPrefs[which] = Boolean(enabled);
+      const key = which === 'nav' ? ENTRY_NAV_KEY : ENTRY_FLOAT_KEY;
+      try { localStore()?.setItem(key, entryPrefs[which] ? '1' : '0'); } catch {}
+      publishEntries();
+    }
+
+    function EntryPreferences() {
+      const prefs = useEntryPrefs();
+      const navReady = prefs.slots.main && prefs.slots.nav;
+      return h('div', { className: 'dshal-entry-list' },
+        h('label', { className: 'dshal-entry-row', title: navReady ? '' : '当前宿主未提供主区域或侧栏导航槽位' },
+          h('input', {
+            type: 'checkbox', checked: prefs.nav, disabled: !navReady,
+            onChange: event => setEntryPref('nav', event.target.checked),
+          }),
+          '在侧栏显示用量导航页（主区域查看）'),
+        h('label', { className: 'dshal-entry-row', title: prefs.slots.overlay ? '' : '当前宿主未挂载 shell.overlay 槽位' },
+          h('input', {
+            type: 'checkbox', checked: prefs.floating, disabled: !prefs.slots.overlay,
+            onChange: event => setEntryPref('floating', event.target.checked),
+          }),
+          '使用备用悬浮入口（Alt / Option + Shift + U）'),
+        !navReady && h('p', { className: 'dshal-sub' }, '当前宿主未同时提供 main 与 sidebar.panellist 槽位，主区域导航页开关不可用。'),
+        !prefs.slots.overlay && h('p', { className: 'dshal-sub' }, '当前宿主未挂载 shell.overlay 槽位，备用悬浮入口不可用。'));
+    }
+
+    function useDayDrill() {
+      const [date, setDate] = useState(null);
+      const [day, setDay] = useState(null);
+      const [source, setSource] = useState('heat');
+      const [error, setError] = useState('');
+      useEffect(() => {
+        setDay(null);
+        setError('');
+        if (!date) return undefined;
+        let alive = true;
+        const controller = new AbortController();
+        call('usageDay', { date }, controller.signal)
+          .then(data => { if (alive) setDay({ ...data.day, providerNames: data.providerNames }); })
+          .catch(err => {
+            if (alive && !controller.signal.aborted) { setDay(null); setError(err?.message || '读取当日明细失败。'); }
+          });
+        return () => { alive = false; controller.abort(); };
+      }, [date]);
+      return {
+        date, day, source, error,
+        pick(nextDate, from, element) {
+          lastDrillButton = element ?? lastDrillButton;
+          if (date === nextDate) { setDate(null); setDay(null); return; }
+          setDay(null); setDate(nextDate); setSource(from);
+        },
+        close() {
+          setDate(null); setDay(null);
+          const target = lastDrillButton;
+          setTimeout(() => target?.focus?.(), 0);
+        },
+      };
+    }
+
+    let lastDrillButton = null;
+    let lastMonthButton = null;
+
+    function onHeatGridKeyDown(event) {
+      const deltas = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+      if (!Object.hasOwn(deltas, event.key)) return;
+      const buttons = [...event.currentTarget.querySelectorAll('button.dshal-heat-cell:not(:disabled)')];
+      const index = buttons.indexOf(document.activeElement);
+      if (index < 0) return;
+      event.preventDefault();
+      const next = Math.max(0, Math.min(buttons.length - 1, index + deltas[event.key]));
+      buttons[next]?.focus?.();
+    }
+
+    function onMonthGridKeyDown(event) {
+      const deltas = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+      if (!Object.hasOwn(deltas, event.key)) return;
+      const buttons = [...event.currentTarget.querySelectorAll('button.dshal-month-cell:not(:disabled)')];
+      const index = buttons.indexOf(document.activeElement);
+      if (index < 0) return;
+      event.preventDefault();
+      const next = Math.max(0, Math.min(buttons.length - 1, index + deltas[event.key]));
+      buttons[next]?.focus?.();
+    }
+
     function UsagePanel() {
       const [range, setRange] = useState('7d');
       const [data, setData] = useState(null);
@@ -700,6 +1423,9 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const [breakTab, setBreakTab] = useState('models');
       const [expanded, setExpanded] = useState(false);
       const [priceOpen, setPriceOpen] = useState(false);
+      const tokenUnit = useTokenUnit();
+      const [heatView, setHeatView] = useState('weeks');
+      const drill = useDayDrill();
       useEffect(() => {
         let alive = true;
         const controller = new AbortController();
@@ -756,19 +1482,25 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const promptTokens = (Number(rangeTotals.inputTokens) || 0)
         + (Number(rangeTotals.cacheReadTokens) || 0) + (Number(rangeTotals.cacheWriteTokens) || 0);
       const costValue = pricedCalls > 0 ? formatCny(rangeTotals.costCny) : calls > 0 ? '未计价' : '¥0.00';
-      let costSub = pricedCalls > 0
-        ? `≈ ${formatUsd(rangeTotals.costUsd)} · ${formatInt(pricedCalls)} 次已计价`
-        : calls > 0 ? '未匹配内置价目' : '所选时段暂无调用';
-      if (pricedCalls > 0 && unpricedCalls > 0) costSub += ` · 另有 ${formatInt(unpricedCalls)} 次未计价`;
+      const costParts = pricedCalls > 0
+        ? [h('span', { key: 'usd' }, `≈ ${formatUsd(rangeTotals.costUsd)}`), h('span', { key: 'priced' }, `${formatInt(pricedCalls)} 次已计价`)]
+        : [h('span', { key: 'none' }, calls > 0 ? '未匹配内置价目' : '所选时段暂无调用')];
+      if (pricedCalls > 0 && unpricedCalls > 0) costParts.push(h('span', { key: 'unpriced' }, `另有 ${formatInt(unpricedCalls)} 次未计价`));
+      const costSubNode = h('div', { className: 'dshal-token-parts' }, costParts);
       const tokenParts = [
-        `输入 ${compactNumber(rangeTotals.inputTokens)}`,
-        `缓存读 ${compactNumber(rangeTotals.cacheReadTokens)}`,
-        `输出 ${compactNumber(rangeTotals.outputTokens)}`,
+        h('span', { key: 'input' }, `输入 ${formatTokenCount(rangeTotals.inputTokens, tokenUnit)}`),
+        h('span', { key: 'cacheRead' }, `缓存读 ${formatTokenCount(rangeTotals.cacheReadTokens, tokenUnit)}`),
+        h('span', { key: 'output' }, `输出 ${formatTokenCount(rangeTotals.outputTokens, tokenUnit)}`),
       ];
-      if ((Number(rangeTotals.cacheWriteTokens) || 0) > 0) tokenParts.push(`缓存写 ${compactNumber(rangeTotals.cacheWriteTokens)}`);
+      if ((Number(rangeTotals.cacheWriteTokens) || 0) > 0) tokenParts.push(h('span', { key: 'cacheWrite' }, `缓存写 ${formatTokenCount(rangeTotals.cacheWriteTokens, tokenUnit)}`));
+      const tokenSub = h('div', { className: 'dshal-token-parts' }, tokenParts);
+      const callsSub = h('div', { className: 'dshal-token-parts' },
+        h('span', null, `已计价：峰 ${formatInt(rangeTotals.peakCalls)}`),
+        h('span', null, `谷 ${formatInt(rangeTotals.offPeakCalls)}`),
+        unpricedCalls > 0 ? h('span', null, `未计价 ${formatInt(unpricedCalls)}`) : null);
       const hitSub = hitRate === null
         ? '暂无提示 Token'
-        : `缓存读 ${compactNumber(rangeTotals.cacheReadTokens)} / 提示 ${compactNumber(promptTokens)}`;
+        : `缓存读 ${formatTokenCount(rangeTotals.cacheReadTokens, tokenUnit)} / 提示 ${formatTokenCount(promptTokens, tokenUnit)}`;
       const rangeFacts = [
         h('span', { key: 'today' }, '今日 ', h('b', null, usageCostText(todayTotals)), ` · ${formatInt(todayTotals.calls)} 次`),
         h('span', { key: 'month' }, '本月 ', h('b', null, usageCostText(monthTotals)), ` · ${formatInt(monthTotals.calls)} 次`),
@@ -778,8 +1510,18 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         status && h('p', { className: 'dshal-status', role: 'status', 'data-tone': statusTone(status) }, status),
         h('div', { className: 'dshal-usage-toolbar' },
           chips(usageRanges, range, setRange),
-          h('span', { className: 'dshal-usage-meta' }, busy ? '正在刷新…' : `更新于 ${formatBeijingClock(data.generatedAt)}`)),
+          h('div', { className: 'dshal-toolbar-side' },
+            h(TariffBadge),
+            h('label', { className: 'dshal-unit-picker' }, '数字单位',
+              h('select', {
+                className: 'dshal-input', value: tokenUnit, 'aria-label': 'Token 数字单位',
+                onChange: event => setTokenUnitPref(event.target.value),
+              },
+                h('option', { value: 'international' }, 'K / M / B'),
+                h('option', { value: 'chinese' }, '中文（万 / 亿）'))),
+            h('span', { className: 'dshal-usage-meta' }, busy ? '正在刷新…' : `更新于 ${formatBeijingClock(data.generatedAt)}`))),
         h('p', { className: 'dshal-usage-range-note' }, rangeFacts),
+        data.budgets && h(BudgetBlock, { budgets: data.budgets }),
         h('div', { className: 'dshal-usage-kpis' },
           h('div', { className: 'dshal-usage-kpi', 'data-primary': 'true' },
             h('span', { className: 'dshal-usage-kpi-label' }, `估算花费 · ${rangeLabel}`),
@@ -787,20 +1529,17 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
               className: 'dshal-usage-kpi-value',
               title: `估算 ${formatCny(rangeTotals.costCny)} CNY / ${formatUsd(rangeTotals.costUsd)} USD`,
             }, costValue),
-            h('span', { className: 'dshal-usage-kpi-sub' }, costSub)),
+            h('span', { className: 'dshal-usage-kpi-sub' }, costSubNode)),
           h('div', { className: 'dshal-usage-kpi' },
             h('span', { className: 'dshal-usage-kpi-label' }, '总 Token'),
-            h('span', {
-              className: 'dshal-usage-kpi-value',
-              title: `${formatInt(rangeTotals.tokens)} Token`,
-            }, compactNumber(rangeTotals.tokens)),
-            h('span', { className: 'dshal-usage-kpi-sub' }, tokenParts.join(' · '))),
+            h(TokenCount, {
+              value: rangeTotals.tokens, unit: tokenUnit, className: 'dshal-usage-kpi-value', focusable: true,
+            }),
+            h('span', { className: 'dshal-usage-kpi-sub' }, tokenSub)),
           h('div', { className: 'dshal-usage-kpi' },
             h('span', { className: 'dshal-usage-kpi-label' }, '调用次数'),
             h('span', { className: 'dshal-usage-kpi-value' }, formatInt(rangeTotals.calls)),
-            h('span', { className: 'dshal-usage-kpi-sub' },
-              `已计价：峰 ${formatInt(rangeTotals.peakCalls)} · 谷 ${formatInt(rangeTotals.offPeakCalls)}`
-              + (unpricedCalls > 0 ? ` · 未计价 ${formatInt(unpricedCalls)}` : ''))),
+            h('span', { className: 'dshal-usage-kpi-sub' }, callsSub)),
           h('div', { className: 'dshal-usage-kpi' },
             h('span', { className: 'dshal-usage-kpi-label' }, '缓存命中率'),
             h('span', {
@@ -841,10 +1580,17 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           + (cellPricedCalls > 0 && unpriced > 0 ? `，含 ${formatInt(unpriced)} 次未计价` : '');
       };
       const heatSection = h(Section, {
-        title: '近 12 周活跃度',
-        sub: '每个格子是一天，颜色越深表示当天处理的 Token 越多；悬停可查看明细。',
+        title: heatView === 'weeks' ? '近 12 周活跃度' : '月历活跃度',
+        sub: heatView === 'weeks'
+          ? '每个格子是一天，颜色越深表示当天处理的 Token 越多；点击或 Tab 聚焦后回车查看当天明细。'
+          : '按月查看每日 Token 强度，点击日期下钻到当天模型与会话明细。',
+        right: h('div', { className: 'dshal-tabs dshal-nowrap-tabs', role: 'group', 'aria-label': '活跃度视图' },
+          [{ id: 'weeks', label: '近 12 周' }, { id: 'month', label: '月历' }].map(item => h('button', {
+            key: item.id, type: 'button', className: 'dshal-tab',
+            'aria-pressed': heatView === item.id, onClick: () => setHeatView(item.id),
+          }, item.label))),
       },
-        h('div', { className: 'dshal-usage-heat-layout' },
+        heatView === 'month' ? h(MonthExplorer, { unit: tokenUnit }) : h('div', { className: 'dshal-usage-heat-layout' },
           h('div', { className: 'dshal-usage-heat-wrap' },
             monthLabels.some(Boolean) && h('div', {
               className: 'dshal-heat-months', 'aria-hidden': 'true',
@@ -854,12 +1600,17 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
               h('div', { className: 'dshal-heat-weekdays', 'aria-hidden': 'true' },
                 ['一', '二', '三', '四', '五', '六', '日'].map((label, index) => h('span', { key: index }, label))),
               h('div', {
-                className: 'dshal-heat-grid', role: 'group',
+                className: 'dshal-heat-grid', role: 'group', onKeyDown: onHeatGridKeyDown,
                 'aria-label': `近 ${weeks} 周 Token 活跃度热力图，活跃 ${activeCells.length} 天`,
-              }, cells.map(cell => h('span', {
-                key: cell.date, className: 'dshal-heat-cell',
+              }, cells.map(cell => h('button', {
+                key: cell.date, className: 'dshal-heat-cell', type: 'button',
+                tabIndex: cell.date === (drill.date && cells.some(c => c.date === drill.date) ? drill.date : cells.find(c => !c.future)?.date) ? 0 : -1,
                 'data-level': heatLevel(cell.tokens, maxTokens),
                 'data-future': cell.future ? 'true' : 'false',
+                'data-drill-date': cell.date,
+                'aria-pressed': drill.date === cell.date ? 'true' : 'false',
+                disabled: cell.future,
+                onClick: event => drill.pick(cell.date, 'heat', event.currentTarget),
                 title: heatTitle(cell), 'aria-label': heatTitle(cell),
               }))))),
           h('div', { className: 'dshal-usage-heat-side' },
@@ -867,10 +1618,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
               h('span', null, '活跃天数'), h('b', null, `${activeCells.length} 天 / 近 ${weeks} 周`)),
             h('div', { className: 'dshal-usage-heat-stat' },
               h('span', null, '活跃日均 Token'),
-              h('b', null, avgTokens === null ? '—' : formatInt(Math.round(avgTokens)))),
+              h('b', { title: avgTokens === null ? '—' : `${formatInt(Math.round(avgTokens))} Token` }, avgTokens === null ? '—' : formatTokenCount(Math.round(avgTokens), tokenUnit))),
             h('div', { className: 'dshal-usage-heat-stat' },
               h('span', null, '峰值日'),
-              h('b', null, peakCell ? `${peakCell.date.slice(5)} · ${compactNumber(peakCell.tokens)} Token` : '暂无')),
+              h('b', { title: peakCell ? `${formatInt(peakCell.tokens)} Token` : '' }, peakCell ? `${peakCell.date.slice(5)} · ${formatTokenCount(peakCell.tokens, tokenUnit)} Token` : '暂无')),
             h('div', { className: 'dshal-usage-legend', 'aria-hidden': 'true' }, '少',
               [0, 1, 2, 3, 4].map(level => h('i', {
                 key: level, className: 'dshal-heat-key', 'data-level': level,
@@ -892,8 +1643,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const trendSection = h(Section, {
         title: '每日趋势',
         sub: trendMetric === 'cost'
-          ? '所选时段内每天的估算花费（仅已计价调用）；悬停柱形查看明细。'
-          : '所选时段内每天的 Token 用量；悬停柱形查看明细。',
+          ? '所选时段内每天的估算花费（仅已计价调用）；点击柱形查看当天明细。'
+          : '所选时段内每天的 Token 用量；点击柱形查看当天明细。',
         right: metricToggle,
       },
         trendEmpty
@@ -901,7 +1652,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             h('strong', null, trendMetric === 'cost' ? '暂无估算花费' : '暂无调用记录'),
             h('span', null, trendEmptyText))
           : h('div', {
-            className: 'dshal-usage-chart', role: 'img',
+            className: 'dshal-usage-chart', role: 'group',
             'aria-label': `${rangeLabel}每日${trendMetric === 'cost' ? '估算花费' : 'Token 用量'}柱状图，峰值 ${trendMetric === 'cost' ? formatUsd(trendMax) : formatInt(trendMax) + ' Token'}`,
           }, days.map((day, index) => {
             const value = trendValue(day);
@@ -917,7 +1668,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             const dayCost = dayCalls > 0 && dayPriced === 0 ? '未计价' : `估算 ${formatCny(day.costCny)}`;
             const detail = `${day.date}：${formatInt(dayCalls)} 次调用 · ${formatInt(day.tokens)} Token · ${dayCost}`
               + (dayPriced > 0 && dayUnpriced > 0 ? `，含 ${formatInt(dayUnpriced)} 次未计价` : '');
-            return h('div', { key: day.date, className: 'dshal-usage-col', title: detail },
+            return h('button', {
+              key: day.date, className: 'dshal-usage-col', type: 'button', title: detail,
+              'data-drill-date': day.date, 'aria-label': detail, 'aria-pressed': drill.date === day.date ? 'true' : 'false',
+              onClick: event => drill.pick(day.date, 'trend', event.currentTarget),
+            },
               h('div', { className: 'dshal-usage-plot' },
                 h('div', { className: 'dshal-usage-bar', 'data-metric': trendMetric, style: { height: `${height}%` } })),
               h('span', { className: 'dshal-usage-axis', 'aria-hidden': 'true' }, label));
@@ -987,7 +1742,24 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           return makeRow(item, { key: `session-${index}`, label }, sub);
         });
       }
-      const visibleRows = expanded ? breakdownRows : breakdownRows.slice(0, 6);
+      const renderBreakdownRow = row => h('div', {
+        key: row.key, className: 'dshal-usage-row',
+      },
+        h('div', { className: 'dshal-usage-row-head' },
+          h('span', { className: 'dshal-usage-row-name' }, row.label,
+            row.sub && h('span', { className: 'dshal-usage-row-sub' }, ' · ', row.sub)),
+          h('span', {
+            className: 'dshal-usage-row-cost', 'data-unpriced': row.priced ? undefined : 'true',
+            title: row.costTitle,
+          }, row.costText)),
+        h('div', { className: 'dshal-usage-row-facts' }, row.facts),
+        h('div', { className: 'dshal-usage-bars2', 'aria-hidden': 'true' },
+          h('span', { className: 'dshal-usage-bar2', 'data-kind': 'cost' },
+            h('span', { style: { width: `${row.costWidth.toFixed(2)}%` } })),
+          h('span', { className: 'dshal-usage-bar2', 'data-kind': 'tokens' },
+            h('span', { style: { width: `${row.tokenWidth.toFixed(2)}%` } }))));
+      const firstRows = breakdownRows.slice(0, 6);
+      const restRows = breakdownRows.slice(6);
       const breakdownSection = h(Section, {
         title: '用量分布',
         sub: '所选时段内按模型、服务商或会话汇总；条形的长度表示在区间合计中的占比。',
@@ -1001,26 +1773,18 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             h('div', { className: 'dshal-usage-breakdown-legend' },
               h('span', null, h('i', { className: 'dshal-dot-key', 'aria-hidden': 'true' }), '花费占比'),
               h('span', null, h('i', { className: 'dshal-dot-key', 'data-kind': 'tokens', 'aria-hidden': 'true' }), 'Token 占比')),
-            h('div', { className: 'dshal-usage-list' }, visibleRows.map(row => h('div', {
-              key: row.key, className: 'dshal-usage-row',
-            },
-              h('div', { className: 'dshal-usage-row-head' },
-                h('span', { className: 'dshal-usage-row-name' }, row.label,
-                  row.sub && h('span', { className: 'dshal-usage-row-sub' }, ' · ', row.sub)),
-                h('span', {
-                  className: 'dshal-usage-row-cost', 'data-unpriced': row.priced ? undefined : 'true',
-                  title: row.costTitle,
-                }, row.costText)),
-              h('div', { className: 'dshal-usage-row-facts' }, row.facts),
-              h('div', { className: 'dshal-usage-bars2', 'aria-hidden': 'true' },
-                h('span', { className: 'dshal-usage-bar2', 'data-kind': 'cost' },
-                  h('span', { style: { width: `${row.costWidth.toFixed(2)}%` } })),
-                h('span', { className: 'dshal-usage-bar2', 'data-kind': 'tokens' },
-                  h('span', { style: { width: `${row.tokenWidth.toFixed(2)}%` } }))))),
+            h('div', { className: 'dshal-usage-list' },
+              firstRows.map(renderBreakdownRow),
+              restRows.length > 0 && h('div', {
+                className: 'dshal-expand', 'data-open': expanded ? 'true' : 'false',
+              },
+                h('div', { inert: expanded ? undefined : '', 'aria-hidden': expanded ? undefined : 'true' },
+                  h('div', { className: 'dshal-usage-list' }, restRows.map(renderBreakdownRow))))),
             breakdownRows.length > 6 && h('button', {
               type: 'button', className: 'dshal-btn dshal-btn-text dshal-usage-expand',
+              'aria-expanded': expanded ? 'true' : 'false',
               onClick: () => setExpanded(value => !value),
-            }, expanded ? '收起' : `展开其余 ${breakdownRows.length - 6} 项`))));
+            }, expanded ? '收起' : `展开其余 ${breakdownRows.length - 6} 项`)));
 
       const priceEntries = data.prices && typeof data.prices === 'object' ? Object.entries(data.prices) : [];
       const formatRate = value => {
@@ -1053,21 +1817,40 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                   h('td', null, priceTriplet(entry.peak ?? entry)),
                   h('td', null, priceTriplet(entry.offPeak ?? entry))))))))));
 
-      return h('div', { className: 'dshal-usage-panel' }, topSection, heatSection, trendSection, breakdownSection, notesSection);
+      const drillDetail = drill.date
+        ? (drill.error
+          ? h('p', { className: 'dshal-status', 'data-tone': 'err', role: 'status' }, `当日明细读取失败：${drill.error}`)
+          : drill.day && drill.day.date === drill.date
+            ? h(DayDetail, { day: drill.day, unit: tokenUnit, providerNames: drill.day.providerNames, onClose: drill.close })
+            : h('p', { className: 'dshal-status', role: 'status' }, '正在读取当日明细…'))
+        : null;
+      return h('div', { className: 'dshal-usage-panel' },
+        topSection, heatSection, drill.source === 'heat' ? drillDetail : null,
+        trendSection, drill.source === 'trend' ? drillDetail : null,
+        breakdownSection, notesSection, h(ExportSection), h(EntryPreferences));
     }
 
     function Settings({ onSettings }) {
       const [state, setState] = useState(null);
       const [status, setStatus] = useState('');
       const [busy, setBusy] = useState(false);
+      const [baseline, setBaseline] = useState(null);
       useEffect(() => {
         const controller = new AbortController();
-        call('providers', {}, controller.signal).then(data => { setState(data.settings); onSettings(data.settings); }).catch(error => {
+        call('providers', {}, controller.signal).then(data => {
+          setState(data.settings);
+          setBaseline(data.settings);
+          onSettings(data.settings);
+        }).catch(error => {
           if (!controller.signal.aborted) setStatus(error.message);
         });
         return () => controller.abort();
       }, []);
       const set = key => value => setState(current => ({ ...current, [key]: value }));
+      const setBudget = (key, value) => setState(current => ({
+        ...current,
+        budgets: { ...(current.budgets ?? { currency: 'CNY', daily: null, monthly: null }), [key]: value },
+      }));
       function setDisplay(field, on) {
         setState(current => {
           const fields = new Set(current.display?.fields ?? fieldOrder);
@@ -1084,12 +1867,15 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             historyRetentionDays: state.historyRetentionDays,
             showUnconfigured: state.showUnconfigured !== false,
             showUsagePill: state.showUsagePill !== false,
+            showSidebarLauncher: state.showSidebarLauncher !== false,
             display: state.display ?? { fields: fieldOrder },
             dockPosition: state.dockPosition ?? 'auto',
             sidebarCurrentProviderOnly: state.sidebarCurrentProviderOnly === true,
             cardStyle: state.cardStyle ?? 'list',
+            budgets: state.budgets ?? { currency: 'CNY', daily: null, monthly: null },
           });
           setState(data.settings);
+          setBaseline(data.settings);
           onSettings(data.settings);
           window.dispatchEvent(new CustomEvent('dsh-api-limit:settings'));
           setStatus('已保存。');
@@ -1099,6 +1885,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           setBusy(false);
         }
       }
+      const dirty = state !== null && baseline !== null && !stableEqual(state, baseline);
+      useUnsavedGuard(dirty);
       if (!state) return h('div', { className: 'dshal-card' }, h('p', { className: 'dshal-status' }, status || '正在读取设置…'));
       const shown = state.display?.fields ?? fieldOrder;
       return h('form', { className: 'dshal-card', onSubmit: event => { event.preventDefault(); void save(); } },
@@ -1107,6 +1895,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             h('h3', { className: 'dshal-title' }, '全局设置'),
             h('p', { className: 'dshal-sub' }, '额度查询的节奏、用量胶囊的显示方式与提示行为。')),
           h('span', { className: 'dshal-count', 'data-on': state.enabled }, state.enabled ? '已启用' : '已关闭')),
+        dirty && dirtyBanner('dshal-global-dirty', '全局设置', '保存设置'),
         h('div', { className: 'dshal-switchrow' },
           h('div', null,
             h('strong', null, '启用用量查询'),
@@ -1120,10 +1909,23 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             checked: state.showUsagePill !== false, label: '显示用量与花费快捷提示',
             onChange: value => setState(current => ({ ...current, showUsagePill: value })),
           })),
+        h('div', { className: 'dshal-switchrow' },
+          h('div', null,
+            h('strong', null, '显示侧边栏用量入口'),
+            h('p', null, '在左侧边栏底部显示「用量 / 余额」按钮；关闭只隐藏该按钮，不影响账本记录、主区域导航页、备用悬浮入口或输入框附近的额度行。')),
+          h(Toggle, {
+            checked: state.showSidebarLauncher !== false, label: '显示侧边栏用量入口',
+            onChange: value => setState(current => ({ ...current, showSidebarLauncher: value })),
+          })),
         h('div', { className: 'dshal-grid2' },
           field('超时时间（秒）', state.timeoutSeconds, set('timeoutSeconds'), null, { type: 'number', min: 3, max: 60 }),
           field('自动查询间隔（分钟，0 表示不自动查询）', state.intervalMinutes, set('intervalMinutes'), null, { type: 'number', min: 0, max: 1440 }),
           field('历史保留天数', state.historyRetentionDays ?? 30, set('historyRetentionDays'), null, { type: 'number', min: 1, max: 365 })),
+        h('div', { className: 'dshal-grid2' },
+          field('预算币种', state.budgets?.currency ?? 'CNY', value => setBudget('currency', value), { CNY: '人民币（CNY）', USD: '美元（USD）' }),
+          field('每日估算预算上限（留空关闭）', state.budgets?.daily ?? '', value => setBudget('daily', value), null, { type: 'number', min: 0.01, step: 'any' }),
+          field('每月估算预算上限（留空关闭）', state.budgets?.monthly ?? '', value => setBudget('monthly', value), null, { type: 'number', min: 0.01, step: 'any' })),
+        h('p', { className: 'dshal-sub' }, '费用预算按北京时间日/月边界计算：低于 80% 正常，达到 80% 接近预算，达到 100% 已超预算；含未计价调用且尚未超支时显示「费用不完整」。预算与账本同币种口径（人民币按固定汇率折算），不做跨币种混加。'),
         h('div', { className: 'dshal-field' },
           h('span', { className: 'dshal-label' }, '在外显示的字段'),
           h('div', { className: 'dshal-tabs', role: 'group', 'aria-label': '在外显示的字段' },
@@ -1155,7 +1957,12 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             onChange: value => setState(current => ({ ...current, showUnconfigured: value })),
           })),
         h('div', { className: 'dshal-actions' },
-          h('button', { type: 'submit', disabled: busy, className: 'dshal-btn dshal-btn-primary' }, busy ? '保存中…' : '保存设置'),
+          h('button', {
+            type: 'submit', disabled: busy,
+            className: `dshal-btn dshal-btn-primary${dirty ? ' dshal-dirty-save' : ''}`,
+            'data-dirty': dirty ? 'true' : 'false',
+            'aria-describedby': dirty ? 'dshal-global-dirty' : undefined,
+          }, busy ? '保存中…' : dirty ? '保存设置（有未保存改动）' : '保存设置'),
           h('p', { className: 'dshal-status', role: 'status', 'data-tone': statusTone(status) }, status)));
     }
 
@@ -1271,6 +2078,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const [readError, setReadError] = useState('');
       const [readAttempt, setReadAttempt] = useState(0);
       const [busy, setBusy] = useState(false);
+      const [savedQuery, setSavedQuery] = useState(empty);
+      const [savedAlert, setSavedAlert] = useState({ balanceThreshold: null, balanceUnit: '', planPercent: null });
       useEffect(() => {
         const controller = new AbortController();
         setLoading(true);
@@ -1278,10 +2087,12 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         call('read', { provider: provider.id }, controller.signal).then(({ query, cached, history: savedHistory, alert: savedAlert, triggeredAlerts, failure: lastFailure }) => {
           if (controller.signal.aborted) return;
           setDraft(query ? { ...query, kind: query.kind ?? 'api' } : empty());
+          setSavedQuery(query ? { ...query, kind: query.kind ?? 'api' } : empty());
           setSaved(Boolean(query));
           setResult(cached ?? null);
           setHistory(savedHistory ?? []);
           setAlert(savedAlert ?? { balanceThreshold: null, balanceUnit: '', planPercent: null });
+          setSavedAlert(savedAlert ?? { balanceThreshold: null, balanceUnit: '', planPercent: null });
           setTriggered(triggeredAlerts ?? []);
           setFailure(lastFailure ?? null);
         }).catch(error => {
@@ -1323,7 +2134,9 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         setBusy(true);
         setStatus('');
         try {
-          const data = await call(action, action === 'save' ? { provider: provider.id, query: draft } : action === 'trial' ? { provider: provider.id, query: draft } : { provider: provider.id });
+          const data = await call(action, action === 'save' ? { provider: provider.id, query: draft }
+            : action === 'trial' ? { provider: provider.id, query: draft, clientMeta: clientMetaPayload() }
+              : action === 'query' ? { provider: provider.id, clientMeta: clientMetaPayload() } : { provider: provider.id });
           if (action === 'query' || action === 'trial') {
             if (data.trial) {
               setTrialResult(data.result);
@@ -1339,6 +2152,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           }
           else {
             setDraft(data.query ? { ...data.query, kind: data.query.kind ?? 'api' } : empty());
+            setSavedQuery(data.query ? { ...data.query, kind: data.query.kind ?? 'api' } : empty());
             setSaved(Boolean(data.query));
             setTrialResult(null);
             setFailure(null);
@@ -1419,6 +2233,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             planPercent: alert.planPercent === '' ? null : alert.planPercent,
           } });
           setAlert(data.alert);
+          setSavedAlert(data.alert);
           setTriggered(data.triggeredAlerts ?? []);
           setAlertStatus('预警已保存。');
           window.dispatchEvent(new CustomEvent('dsh-api-limit:settings'));
@@ -1434,9 +2249,16 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const category = groups.find(item => item.items.includes(draft.preset))?.id ?? 'official';
       const reuseRefs = provider.refs ?? [];
       const requiresControlKey = mode === 'plan' && plan?.auth === 'controlKey';
+      const isHostAccount = mode === 'api' && draft.preset === 'deepseekAccount';
+      const planNoCredential = mode === 'plan' && Boolean(plan?.noCredential);
+      const hideKeyBlock = requiresControlKey || isHostAccount || planNoCredential;
       const usesOwnKey = requiresControlKey || Boolean(draft.ref);
+      const queryDirty = !loading && !stableEqual({ ...draft, kind: draft.kind ?? 'api' }, savedQuery);
+      const alertDirty = !loading && alertKey(alert) !== alertKey(savedAlert);
+      useUnsavedGuard(queryDirty || alertDirty);
       const switchMode = kind => setDraft(current => ({
-        ...current, kind, preset: kind === 'plan' ? (plans[0]?.id ?? 'kimi') : 'deepseek', auth: 'bearer', url: '', userId: '', unit: '', paths: {}, workspaceId: '',
+        ...current, kind, preset: kind === 'plan' ? (plans[0]?.id ?? 'kimi') : 'deepseek', auth: 'bearer',
+        url: '', userId: '', unit: '', paths: {}, workspaceId: '', queryParam: '', arkExecutable: '', arkProfile: '',
       }));
       const displayResult = trialResult ?? result;
       const hasStoredControlKey = Boolean(credential?.configured);
@@ -1462,14 +2284,26 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 h('h3', { className: 'dshal-title' }, provider.name),
                 h('span', { className: 'dshal-mono' }, provider.id)),
               h('span', { className: 'dshal-count', 'data-on': saved }, saved ? '已配置' : '未配置')),
+            queryDirty && dirtyBanner('dshal-route-dirty', '查询配置', '保存'),
             h('div', { className: 'dshal-field' },
               h('span', { className: 'dshal-label' }, '查询方式'),
               chips([{ id: 'api', label: 'API 余额接口' }, { id: 'plan', label: 'Token Plan 额度' }, { id: 'script', label: '自定义脚本' }], mode, switchMode)),
             mode === 'api' && h('div', { className: 'dshal-field' },
               h('span', { className: 'dshal-label' }, '接口分类'),
-              chips(groups, category, id => setDraft(current => ({ ...current, preset: groups.find(item => item.id === id).items[0] })))),
+              chips(groups, category, id => setDraft(current => {
+                const first = groups.find(item => item.id === id).items[0];
+                return {
+                  ...current, preset: first,
+                  auth: first === 'deepseekAccount' ? 'none' : first === 'custom' ? (current.auth === 'none' ? 'bearer' : current.auth) : 'bearer',
+                  ref: first === 'deepseekAccount' ? '' : current.ref,
+                };
+              }))),
             mode === 'api' && field('查询接口', draft.preset,
-              value => setDraft(current => ({ ...current, preset: value, auth: value === 'custom' ? current.auth : 'bearer' })),
+              value => setDraft(current => ({
+                ...current, preset: value,
+                auth: value === 'deepseekAccount' ? 'none' : value === 'custom' ? (current.preset === 'deepseekAccount' ? 'bearer' : current.auth) : 'bearer',
+                ref: value === 'deepseekAccount' ? '' : current.ref,
+              })),
               Object.fromEntries((groups.find(item => item.id === category)?.items ?? []).map(id => [id, presets[id]]))),
             mode === 'plan' && field('Token Plan 供应商', draft.preset, preset => setDraft(current => selectPlanPreset(current, preset)), Object.fromEntries(plans.map(({ id, label }) => [id, label]))),
             mode === 'plan' && plan?.needsUrl && field(draft.preset === 'volcengine' ? '额度查询地址（含 /api/plan 路径）' : '该供应商的 API Base URL', draft.url ?? '', set('url'), null, { required: true, placeholder: 'https://…' }),
@@ -1477,7 +2311,14 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             mode === 'plan' && plan?.needsIds && field('项目 ID（bigmodel-project）', draft.projectId ?? '', set('projectId'), null, { required: true, maxLength: 128, placeholder: '团队项目 ID' }),
             mode === 'plan' && plan?.needsWorkspace && field('工作区 ID（可选，留空自动选择默认工作区）', draft.workspaceId ?? '', set('workspaceId'), null, { maxLength: 128, placeholder: '留空自动获取，或填写 OpenDesign 工作区 ID' }),
             mode === 'api' && draft.preset === 'custom' && field('接口地址', draft.url ?? '', set('url'), null, { required: true, placeholder: 'https://…' }),
-            mode === 'api' && draft.preset === 'custom' && field('认证方式', draft.auth, auth => setDraft(current => ({ ...current, auth, ref: auth === 'none' ? '' : current.ref })), { bearer: 'Bearer', 'x-api-key': 'X-API-Key', none: '无需认证' }),
+            mode === 'api' && draft.preset === 'custom' && field('认证方式', draft.auth, auth => setDraft(current => ({
+              ...current, auth, ref: auth === 'none' ? '' : current.ref,
+              queryParam: auth === 'query' ? (current.queryParam || 'key') : current.queryParam,
+            })), { bearer: 'Bearer', raw: 'Authorization 原值', 'x-api-key': 'X-API-Key', query: 'URL 查询参数', none: '无需认证' }),
+            mode === 'api' && draft.preset === 'custom' && draft.auth === 'query'
+              && field('查询参数名', draft.queryParam ?? 'key', set('queryParam'), null, { required: true, maxLength: 64, placeholder: 'key' }),
+            mode === 'api' && draft.preset === 'custom' && draft.auth === 'query'
+              && h('p', { className: 'dshal-sub' }, '查询时才会把密钥注入 URL 参数；接口地址本身不能带查询参数。若支持请求头认证，优先使用请求头。'),
             mode === 'api' && templateMode && field('接口基址（Base URL）', draft.url ?? '', set('url'), null, { placeholder: '粘贴 https://…/v1/chat/completions，或留空复用服务商地址' }),
             mode === 'api' && templateMode && h('p', { className: 'dshal-sub' }, draft.url?.trim()
               ? '已填写基址，保存后按此地址查询。'
@@ -1485,7 +2326,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 ? `留空将复用该服务商在 DSH 设置里配置的请求地址：${provider.reuseUrl}`
                 : '该服务商在 DSH 设置里没有可读的请求地址，请填写基址后再保存。'),
             mode === 'api' && draft.preset === 'newapi' && field('New API 用户 ID（New-Api-User）', draft.userId ?? '', set('userId'), null, { required: true, maxLength: 20, placeholder: '数字 ID，例如 1' }),
-            !requiresControlKey && (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('div', { className: 'dshal-switchrow' },
+            !hideKeyBlock && (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('div', { className: 'dshal-switchrow' },
               h('div', null,
                 h('strong', null, '使用新的密钥'),
                 h('p', null, '不勾选则复用该服务商现有的 DSH 密钥。')),
@@ -1493,10 +2334,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 checked: usesOwnKey, label: '使用新的密钥',
                 onChange: value => setDraft(current => ({ ...current, ref: value ? (current.ref || reuseRefs[0] || '') : '' })),
               })),
-            !requiresControlKey && (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('p', { className: 'dshal-sub' }, reuseRefs.length > 0
+            !hideKeyBlock && (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && h('p', { className: 'dshal-sub' }, reuseRefs.length > 0
               ? `可复用的凭据：${reuseRefs.join(' 或 ')}`
               : '该服务商没有声明可复用的环境密钥，请勾选「使用新的密钥」并填写凭据引用名。'),
-            (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && usesOwnKey && !requiresControlKey && field('DSH 凭据引用名', draft.ref, set('ref'), null, { required: true, placeholder: mode === 'plan' ? '保存该供应商 API Key 的凭据名' : '例如 DEEPSEEK_API_KEY' }),
+            (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && usesOwnKey && !hideKeyBlock && field('DSH 凭据引用名', draft.ref, set('ref'), null, { required: true, placeholder: mode === 'plan' ? '保存该供应商 API Key 的凭据名' : '例如 DEEPSEEK_API_KEY' }),
             (mode === 'plan' || mode === 'script' || draft.auth !== 'none') && usesOwnKey && h('div', { className: 'dshal-cred' },
               h('div', { className: 'dshal-credhead' },
                 h('span', { className: 'dshal-check' }, requiresControlKey ? controlKeySummary : credential?.configured ? '凭据已配置' : '凭据未配置'),
@@ -1510,13 +2351,21 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             requiresControlKey && h('button', { type: 'button', disabled: openDesignAuth === null, className: 'dshal-btn dshal-btn-text', onClick: () => setOpenDesignAuthAttempt(value => value + 1) }, '重新检测 Vela CLI 登录'),
             mode === 'plan' && draft.preset === 'volcengine' && h('p', { className: 'dshal-hint' }, '火山方舟需勾选「使用新的密钥」并填写「AccessKeyID:AccessKeySecret」形式的账号级凭据。'),
             mode === 'plan' && draft.preset === 'zhipu' && h('p', { className: 'dshal-hint' }, '智谱查询接口使用裸 API Key（非 Bearer）。'),
+            mode === 'plan' && draft.preset === 'zai' && h('p', { className: 'dshal-hint' }, 'Z.ai 国际站使用 api.z.ai，发送裸 API Key（非 Bearer），请在凭据中配置 ZAI_API_KEY 或勾选「使用新的密钥」。'),
+            mode === 'plan' && plan?.needsArk && h('div', { className: 'dshal-fieldset' },
+              field('arkcli 原生可执行文件绝对路径', draft.arkExecutable ?? '', set('arkExecutable'), null, { required: true, maxLength: 4096, placeholder: '例如 E:\\tools\\arkcli.exe（勿填 .cmd 或 .js 包装器）' }),
+              field('Ark CLI profile 名称', draft.arkProfile ?? '', set('arkProfile'), null, { required: true, maxLength: 64, placeholder: 'personal-coding' }),
+              h('p', { className: 'dshal-sub' }, '请先安装并登录官方 Ark CLI，确认 arkcli usage plan --product coding-plan --profile <名称> --format json 可用。插件只读查询个人 coding-plan，不读取 CLI 认证文件、不自动登录或切换 profile，并以非交互方式执行原生二进制。')),
+            mode === 'plan' && plan?.oauth && h(QianwenConnect),
+            mode === 'plan' && draft.preset === 'hostCredits' && h('p', { className: 'dshal-hint' }, '读取宿主中已挂载的 CreditBalance 服务（由账号池插件提供）的积分包剩余比例与到期时间，不读取 AK/SK。宿主没有该服务时会明确提示不支持，不会显示 0 额度。'),
+            isHostAccount && h('p', { className: 'dshal-hint' }, '通过宿主官方账户服务查询已登录 DeepSeek 账号的余额（无需 API Key）。CNY 与 USD 分开显示、充值与赠送分开显示；不参与后台定时轮询，点击「立即查询已保存配置」或侧边栏刷新时查询。未登录时会明确提示未登录。'),
             mode === 'plan' && draft.preset === 'zhipuTeam' && h('p', { className: 'dshal-hint' }, '团队版会发送 bigmodel-organization、bigmodel-project 两个请求头，并在地址后追加 ?type=2。'),
             mode === 'plan' && draft.preset === 'zenmux' && h('p', { className: 'dshal-hint' }, 'ZenMux 直接查询你填写的 Base URL。'),
             mode === 'plan' && draft.preset === 'openDesign' && h('div', { className: 'dshal-hint' },
               h('p', null, '无需手动复制密钥：插件会自动复用本机官方 Vela CLI 的登录状态（已有 OpenDesign 官方登录也可识别），也支持环境变量 VELA_CONTROL_KEY；DSH 中保存的密钥优先。'),
               h('p', null, '第一次使用请安装官方 CLI：', h('code', { className: 'dshal-mono' }, 'npm install -g @powerformer/vela-cli'), '，再运行 ', h('code', { className: 'dshal-mono' }, 'vela login'), '。'),
               h('p', null, '无法自动检测时，可在下方手动保存控制面密钥；不能复用推理 API Key。工作区 ID 留空时自动选择默认工作区（优先个人工作区，其次首个可用工作区）。')),
-            mode === 'plan' && draft.preset !== 'zenmux' && draft.preset !== 'volcengine' && draft.preset !== 'openDesign' && h('p', { className: 'dshal-hint' }, '使用该供应商的 API Key 与官方地址查询套餐额度。'),
+            mode === 'plan' && !plan?.noCredential && draft.preset !== 'zenmux' && draft.preset !== 'volcengine' && draft.preset !== 'openDesign' && h('p', { className: 'dshal-hint' }, '使用该供应商的 API Key 与官方地址查询套餐额度。'),
             mode === 'script' && h(ScriptFields, { draft, set, setDraft }),
             mode === 'api' && draft.preset === 'openrouterCredits' && h('p', { className: 'dshal-hint' }, '此接口需要 OpenRouter 管理密钥。'),
             mode === 'api' && draft.preset === 'general' && h('p', { className: 'dshal-hint' }, '请求基址 + /user/balance，读取响应中的 balance；进度条按 USD 显示。'),
@@ -1525,6 +2374,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             mode === 'api' && draft.preset === 'custom' && field('单位', draft.unit ?? '', set('unit'), null, { maxLength: 24 }),
             mode === 'api' && draft.preset === 'custom' && ['balance', 'remaining', 'limit', 'used'].map(key => field(`${labels[key]}字段`, draft.paths?.[key] ?? '', value => setDraft(current => ({ ...current, paths: { ...current.paths, [key]: value } })), null, { placeholder: `/data/${key}`, maxLength: 180 })),
             h('div', { className: 'dshal-fieldset' },
+              alertDirty && dirtyBanner('dshal-alert-dirty', '额度阈值预警', '保存预警'),
               h('div', { className: 'dshal-field' },
                 h('strong', null, '额度阈值预警'),
                 h('p', { className: 'dshal-sub' }, '达到条件时在总览与当前服务商额度行显示提示；不会发送系统通知。单位按完全相同的字符串匹配。')),
@@ -1533,10 +2383,21 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 field('单位（精确匹配；留空只匹配无单位指标）', alert.balanceUnit ?? '', value => setAlert(current => ({ ...current, balanceUnit: value })), null, { maxLength: 24 }),
                 field('计划剩余比例阈值 %（留空关闭）', alert.planPercent ?? '', value => setAlert(current => ({ ...current, planPercent: value })), null, { type: 'number', min: 0, max: 100, step: 'any' })),
               h('div', { className: 'dshal-actions' },
-                h('button', { type: 'button', disabled: alertBusy || busy || loading, className: 'dshal-btn', onClick: () => void saveAlert() }, alertBusy ? '保存预警中…' : '保存预警'),
+                h('button', {
+                  type: 'button', disabled: alertBusy || busy || loading,
+                  className: `dshal-btn${alertDirty ? ' dshal-dirty-save' : ''}`,
+                  'data-dirty': alertDirty ? 'true' : 'false',
+                  'aria-describedby': alertDirty ? 'dshal-alert-dirty' : undefined,
+                  onClick: () => void saveAlert(),
+                }, alertBusy ? '保存预警中…' : alertDirty ? '保存预警（有未保存改动）' : '保存预警'),
                 h('p', { role: 'status', className: 'dshal-status', 'data-tone': statusTone(alertStatus) }, alertStatus))),
             h('div', { className: 'dshal-actions' },
-              h('button', { type: 'submit', className: 'dshal-btn dshal-btn-primary' }, busy ? '保存中…' : '保存'),
+              h('button', {
+                type: 'submit',
+                className: `dshal-btn dshal-btn-primary${queryDirty ? ' dshal-dirty-save' : ''}`,
+                'data-dirty': queryDirty ? 'true' : 'false',
+                'aria-describedby': queryDirty ? 'dshal-route-dirty' : undefined,
+              }, busy ? '保存中…' : queryDirty ? '保存（有未保存改动）' : '保存'),
               h('button', { type: 'button', disabled: !saved || !settings.enabled || busy || loading, className: 'dshal-btn', onClick: () => void run('query') }, '立即查询已保存配置'),
               h('button', { type: 'button', disabled: !settings.enabled || busy || loading, className: 'dshal-btn', onClick: () => void run('trial') }, '试运行草稿'),
               saved && h('button', { type: 'button', className: 'dshal-btn dshal-btn-text dshal-btn-danger', onClick: () => void run('remove') }, '移除配置'),
@@ -1554,7 +2415,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           displayResult.available === false && h('p', { className: 'dshal-status', 'data-tone': 'warn' }, '服务商报告账户余额不可用。'),
           (displayResult.metrics ?? []).length === 0 && h('p', { className: 'dshal-status', 'data-tone': 'warn' }, '服务商未返回额度明细。'),
           h('div', { className: 'dshal-meta' },
-            displayResult.resetAt && h('span', null, `最近重置 ${new Date(displayResult.resetAt).toLocaleString()}`),
+            displayResult.resetAt && h('span', null, `${Date.parse(displayResult.resetAt) > Date.now() ? '下次重置' : '重置时间'} ${new Date(displayResult.resetAt).toLocaleString()}（${formatResetCountdown(displayResult.resetAt)}）`),
             h('span', null, `查询于 ${new Date(displayResult.checkedAt).toLocaleString()}`)),
           !trialResult && history.length > 0 && h(HistoryPanel, { metrics: history })));
     }
@@ -1786,10 +2647,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
     }
 
     /**
-     * 解析当前主视图会话 id。0.3.0 起 `conversation.composer.dock` 的 ownerProps 为空
-     * （InputBar 只 renderSlot(..., {})，0.2.x 由 owner 传 sessionId），所以槽组件拿不到
-     * sessionId：优先用 props，其次按官方 uiSession 判定 `retainedBy.mainView > 0`，
-     * 并保留 0.1.x 的 `list.current` 兜底。
+     * 解析当前主视图会话 id。0.4.0-rc.2 起 `conversation.input.dock` 的 owner data 为
+     * `{ session, input }`，而 `conversation.composer.dock` 仍没有 owner props；槽组件
+     * 优先使用 props 中的 sessionId / session.sessionId，其次按官方 uiSession 同一口径取
+     * `sessions.list` 快照里 `retainedBy.mainView > 0` 的会话，最后保留旧宿主 `current` 兜底。
      */
     function readCurrentSessionId() {
       if (!pluginContext || typeof pluginContext.get !== 'function') return null;
@@ -1797,15 +2658,22 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         const sessions = pluginContext.get('sessions');
         const snapshot = sessions?.list?.getSnapshot?.();
         if (!snapshot) return null;
-        if (typeof snapshot.current === 'string' && snapshot.current) return snapshot.current;
         const rows = snapshot.byId ?? {};
         for (const [key, row] of Object.entries(rows)) {
           if ((row?.retainedBy?.mainView ?? 0) > 0) return row?.id || key;
         }
+        if (typeof snapshot.current === 'string' && snapshot.current) return snapshot.current;
       } catch {
         return null;
       }
       return null;
+    }
+
+    function sessionIdFromProps(props) {
+      const direct = props?.sessionId;
+      if (typeof direct === 'string' && direct) return direct;
+      const nested = props?.session?.sessionId;
+      return typeof nested === 'string' && nested ? nested : null;
     }
 
     function readSessionTitleMap() {
@@ -1837,7 +2705,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
     }
 
     function Composer(props) {
-      const [sessionId, setSessionId] = useState(() => props?.sessionId ?? readCurrentSessionId());
+      const [sessionId, setSessionId] = useState(() => sessionIdFromProps(props) ?? readCurrentSessionId());
       const [state, setState] = useState(null);
       const [status, setStatus] = useState('');
       const [busy, setBusy] = useState(false);
@@ -1851,7 +2719,8 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       }, [collapsedCards, props?.surface]);
       ensureStyles();
       useEffect(() => {
-        if (props?.sessionId) { setSessionId(props.sessionId); return () => {}; }
+        const fromProps = sessionIdFromProps(props);
+        if (fromProps) { setSessionId(fromProps); return () => {}; }
         let unsubscribe = () => {};
         try {
           const sessions = typeof pluginContext?.get === 'function' ? pluginContext.get('sessions') : null;
@@ -1864,7 +2733,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         }
         setSessionId(readCurrentSessionId());
         return () => { unsubscribe(); };
-      }, [props?.sessionId]);
+      }, [props?.sessionId, props?.session?.sessionId]);
       useEffect(() => {
         let alive = true;
         let unsubscribe = () => {};
@@ -1906,7 +2775,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         let alive = true;
         const controller = new AbortController();
         const load = () => call('overview', {}, controller.signal)
-          .then(data => { if (alive) setState(data); })
+          .then(data => {
+            if (!alive) return;
+            syncSidebarVisibility(data.settings);
+            setState(data);
+          })
           .catch(error => { if (alive && !controller.signal.aborted) setStatus(error.message); });
         void load();
         const onSettings = () => { void load(); };
@@ -1949,10 +2822,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
           }));
         } catch (error) {
           setStatus(error.message);
-          try {
-            const latest = await call('overview', {});
-            setState(latest);
-          } catch {}
+            try {
+              const latest = await call('overview', {});
+              syncSidebarVisibility(latest.settings);
+              setState(latest);
+            } catch {}
         } finally {
           setBusy(false);
           window.dispatchEvent(new CustomEvent('dsh-api-limit:usage'));
@@ -2067,7 +2941,346 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
     }
 
     function SidebarDock(props) {
-      return h(Composer, { ...props, surface: 'sidebar' });
+      const launcherVisible = useSyncExternalStore(subscribeSidebarVisibility, () => sidebarLauncherVisible, () => sidebarLauncherVisible);
+      return h('div', { className: 'dshal-sidebar-stack' },
+        h(Composer, { ...props, surface: 'sidebar' }),
+        launcherVisible && h(UsageLauncher, { floating: false }));
+    }
+
+    function readLocalFlag(key) {
+      try { return localStore()?.getItem(key) === '1'; } catch { return false; }
+    }
+
+    function readStoredString(key) {
+      try {
+        const value = localStore()?.getItem(key);
+        return typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : '';
+      } catch { return ''; }
+    }
+
+    function writeStoredString(key, value) {
+      try {
+        if (value) localStore()?.setItem(key, value);
+        else localStore()?.removeItem(key);
+      } catch {}
+    }
+
+    function resolveAccountSelection({ follow, routeStatus, routeProvider, manualProvider, items }) {
+      const list = Array.isArray(items) ? items : [];
+      const manualValid = manualProvider && list.some(item => item.provider === manualProvider) ? manualProvider : '';
+      const fallback = manualValid || list[0]?.provider || '';
+      if (!follow) return { selected: fallback, followStatus: 'off', followMessage: '' };
+      if (routeStatus === 'ready' && routeProvider) {
+        if (list.some(item => item.provider === routeProvider)) {
+          return { selected: routeProvider, followStatus: 'ready', followMessage: '已跟随当前主视图会话的服务商（按完整路由 ID 精确匹配）。' };
+        }
+        return { selected: fallback, followStatus: 'unmatched', followMessage: '当前会话的服务商不在已开启额度查询的账户中，继续使用手动选择。' };
+      }
+      const messages = {
+        loading: '正在确认当前会话的模型路由…',
+        noSession: '当前没有明确的主视图会话，继续使用手动选择。',
+        unavailable: '当前宿主暂不能可靠读取会话模型目录，继续使用手动选择。',
+      };
+      return {
+        selected: fallback,
+        followStatus: Object.hasOwn(messages, routeStatus) ? routeStatus : 'unavailable',
+        followMessage: messages[routeStatus] ?? messages.unavailable,
+      };
+    }
+
+    function useSessionRouteProvider(enabled) {
+      const [route, setRoute] = useState(() => ({ status: enabled ? 'loading' : 'off', provider: '' }));
+      useEffect(() => {
+        if (!enabled) { setRoute({ status: 'off', provider: '' }); return undefined; }
+        let alive = true;
+        let dirCleanup = () => {};
+        let boundSession = null;
+        const readStore = store => {
+          if (!alive) return;
+          try {
+            const snap = store.getSnapshot();
+            if (!snap) { setRoute({ status: 'unavailable', provider: '' }); return; }
+            if (snap.status === 'loading' || snap.status === 'selecting' || snap.pending != null) {
+              setRoute({ status: 'loading', provider: '' }); return;
+            }
+            if (snap.error != null || snap.status === 'error') {
+              setRoute({ status: 'unavailable', provider: '' }); return;
+            }
+            const selection = snap.current ?? snap;
+            if (selection?.routable === false) { setRoute({ status: 'loading', provider: '' }); return; }
+            const provider = typeof selection?.provider === 'string' ? selection.provider : '';
+            setRoute(provider ? { status: 'ready', provider } : { status: 'loading', provider: '' });
+          } catch {
+            if (alive) setRoute({ status: 'unavailable', provider: '' });
+          }
+        };
+        const sync = () => {
+          if (!alive) return;
+          const sid = readCurrentSessionId();
+          if (!sid) {
+            dirCleanup(); dirCleanup = () => {}; boundSession = null;
+            setRoute({ status: 'noSession', provider: '' });
+            return;
+          }
+          if (sid === boundSession) return;
+          dirCleanup();
+          dirCleanup = () => {};
+          boundSession = sid;
+          try {
+            const directories = typeof pluginContext?.get === 'function' ? pluginContext.get('modelDirectories') : null;
+            const directory = directories?.directoryFor?.(sid);
+            const store = directory?.store;
+            if (!store || typeof store.getSnapshot !== 'function' || typeof store.subscribe !== 'function') {
+              setRoute({ status: 'unavailable', provider: '' });
+              return;
+            }
+            dirCleanup = store.subscribe(() => readStore(store)) || (() => {});
+            readStore(store);
+            if (typeof directory.load === 'function') {
+              Promise.resolve(directory.load()).then(() => readStore(store), () => {});
+            }
+          } catch {
+            setRoute({ status: 'unavailable', provider: '' });
+          }
+        };
+        let stopList = () => {};
+        try {
+          const list = typeof pluginContext?.get === 'function' ? pluginContext.get('sessions')?.list : null;
+          if (list && typeof list.subscribe === 'function') stopList = list.subscribe(sync) || (() => {});
+        } catch { stopList = () => {}; }
+        setRoute({ status: 'loading', provider: '' });
+        sync();
+        return () => {
+          alive = false;
+          try { stopList(); } catch {}
+          try { dirCleanup(); } catch {}
+        };
+      }, [enabled]);
+      return route;
+    }
+
+    function UsageCenter() {
+      const [overview, setOverview] = useState(null);
+      const [status, setStatus] = useState('');
+      const [busy, setBusy] = useState(false);
+      const [tick, setTick] = useState(0);
+      const [manualProvider, setManualProvider] = useState(() => readStoredString(MANUAL_ACCOUNT_KEY));
+      const [follow, setFollow] = useState(() => readLocalFlag(FOLLOW_KEY));
+      const route = useSessionRouteProvider(follow);
+      useEffect(() => {
+        let alive = true;
+        const controller = new AbortController();
+        call('overview', {}, controller.signal)
+          .then(data => { if (alive) { setOverview(data); setStatus(''); } })
+          .catch(error => { if (alive && !controller.signal.aborted) setStatus(error.message); });
+        return () => { alive = false; controller.abort(); };
+      }, [tick]);
+      useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const onRefresh = () => setTick(value => value + 1);
+        window.addEventListener('dsh-api-limit:settings', onRefresh);
+        window.addEventListener('dsh-api-limit:usage', onRefresh);
+        const timer = setInterval(onRefresh, 60_000);
+        return () => {
+          window.removeEventListener('dsh-api-limit:settings', onRefresh);
+          window.removeEventListener('dsh-api-limit:usage', onRefresh);
+          clearInterval(timer);
+        };
+      }, []);
+      const items = overview?.items ?? [];
+      useEffect(() => {
+        if (items.length > 0 && manualProvider && !items.some(item => item.provider === manualProvider)) {
+          setManualProvider('');
+          writeStoredString(MANUAL_ACCOUNT_KEY, '');
+        }
+      }, [overview, manualProvider]);
+      const selection = resolveAccountSelection({
+        follow, routeStatus: route.status, routeProvider: route.provider, manualProvider, items,
+      });
+      const current = items.find(item => item.provider === selection.selected) ?? null;
+      const changeFollow = value => {
+        setFollow(value);
+        writeStoredString(FOLLOW_KEY, value ? '1' : '0');
+      };
+      async function refreshSelected() {
+        if (!selection.selected || busy) return;
+        setBusy(true);
+        setStatus('');
+        try {
+          await call('query', { provider: selection.selected, clientMeta: clientMetaPayload() });
+          setTick(value => value + 1);
+          window.dispatchEvent(new CustomEvent('dsh-api-limit:usage'));
+        } catch (error) {
+          setStatus(error.message);
+          setTick(value => value + 1);
+        } finally {
+          setBusy(false);
+        }
+      }
+      return h('div', { className: 'dshal-center' },
+        h(Section, {
+          title: '账户额度速览',
+          sub: '一次查看一个已配置服务商的账户；手动切换不会触发其它服务商的批量上游请求。',
+        },
+          !overview && h('p', { className: 'dshal-status', role: 'status' }, status || '正在读取账户列表…'),
+          overview && items.length === 0 && h('p', { className: 'dshal-sub' }, '尚无已开启额度查询的服务商，可先在「设置 → 模型 API 额度 → 模型服务商」中配置。下方仍可查看本机 Token 用量。'),
+          overview && items.length > 0 && h('div', { className: 'dshal-account-bar' },
+            h('select', {
+              className: 'dshal-input dshal-account-select', 'aria-label': '当前查看的账户服务商',
+              value: selection.selected,
+              onChange: event => {
+                setManualProvider(event.target.value);
+                writeStoredString(MANUAL_ACCOUNT_KEY, event.target.value);
+                if (follow) changeFollow(false);
+              },
+            }, items.map(item => h('option', { key: item.provider, value: item.provider }, `${item.name}（${item.provider}）`))),
+            h('button', {
+              type: 'button', className: 'dshal-btn dshal-btn-primary', disabled: busy || !current,
+              onClick: () => void refreshSelected(),
+            }, busy ? '查询中…' : '查询当前账户'),
+            h('button', { type: 'button', className: 'dshal-btn dshal-btn-ghost', disabled: busy, onClick: () => setTick(value => value + 1) }, '刷新列表')),
+          overview && items.length > 0 && h('div', { className: 'dshal-switchrow' },
+            h('div', null,
+              h('strong', null, '跟随当前会话'),
+              h('p', null, '开启后自动切换到主视图会话的服务商账户；手动切换下拉框会退出跟随，关闭开关恢复手动选择。')),
+            h(Toggle, { checked: follow, label: '跟随当前会话', onChange: changeFollow })),
+          follow && selection.followMessage && h('p', {
+            className: 'dshal-sub', role: 'status', 'data-tone': selection.followStatus === 'ready' ? undefined : 'warn',
+          }, selection.followMessage),
+          status && h('p', { className: 'dshal-status', role: 'status', 'data-tone': 'err' }, status),
+          current && h('div', { className: 'dshal-fieldset' },
+            h('div', { className: 'dshal-head' },
+              h('strong', null, current.name),
+              h('span', { className: 'dshal-sub' }, current.result?.checkedAt ? `查询于 ${new Date(current.result.checkedAt).toLocaleString()}` : '尚未查询')),
+            current.result?.metrics?.length
+              ? h('dl', { className: 'dshal-metrics' }, current.result.metrics.map((metric, index) => h('div', {
+                key: `${metric.key}/${metric.label}/${index}`, className: 'dshal-metric',
+              },
+                h('dt', null, metric.label ?? labels[metric.key] ?? metric.key),
+                h('dd', null, metric.value === null ? '未设上限' : `${metric.value}${metric.unit ? ` ${metric.unit}` : ''}`))))
+              : h('p', { className: 'dshal-sub' }, '暂无成功额度结果。'),
+            alertText(current.triggeredAlerts) && h('p', { className: 'dshal-alert-strong', role: 'status' }, `额度预警：${alertText(current.triggeredAlerts)}`),
+            current.failure && h('p', { className: 'dshal-alert', role: 'status' }, `最近查询失败（${errors[current.failure.code] ?? current.failure.code}），保留上次成功结果。`),
+            current.result?.partial && h('p', { className: 'dshal-sub' }, '部分账号积分未能读取，仅显示可读部分。'))),
+        h(UsagePanel));
+    }
+
+    function UsageLauncher({ floating = false }) {
+      const [open, setOpen] = useState(false);
+      const [brief, setBrief] = useState(null);
+      const [pos, setPos] = useState(null);
+      const buttonRef = useRef(null);
+      const panelRef = useRef(null);
+      const scheme = useScheme();
+      const tokenUnit = useTokenUnit();
+      const canPortal = typeof document !== 'undefined' && Boolean(document.body);
+      useEffect(() => {
+        let alive = true;
+        const controller = new AbortController();
+        const load = () => call('overview', {}, controller.signal).then(data => {
+          if (alive) setBrief(data.usageBrief ?? null);
+        }).catch(() => {});
+        void load();
+        if (typeof window !== 'undefined') {
+          window.addEventListener('dsh-api-limit:usage', load);
+          window.addEventListener('dsh-api-limit:settings', load);
+        }
+        return () => {
+          alive = false;
+          controller.abort();
+          if (typeof window !== 'undefined') {
+            window.removeEventListener('dsh-api-limit:usage', load);
+            window.removeEventListener('dsh-api-limit:settings', load);
+          }
+        };
+      }, []);
+      useEffect(() => {
+        if (!open || typeof document === 'undefined') return undefined;
+        const focusFrame = typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame(() => panelRef.current?.focus?.()) : null;
+        const onResize = () => { if (!floating) setPos(computePanelPosition()); };
+        window.addEventListener('resize', onResize);
+        const onKeyDown = event => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setOpen(false);
+            buttonRef.current?.focus?.();
+          }
+        };
+        const onPointerDown = event => {
+          const target = event.target;
+          if (panelRef.current?.contains?.(target) || buttonRef.current?.contains?.(target)) return;
+          setOpen(false);
+        };
+        document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('pointerdown', onPointerDown, true);
+        return () => {
+          if (focusFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(focusFrame);
+          window.removeEventListener('resize', onResize);
+          document.removeEventListener('keydown', onKeyDown);
+          document.removeEventListener('pointerdown', onPointerDown, true);
+        };
+      }, [open]);
+      function computePanelPosition() {
+        const rect = buttonRef.current?.getBoundingClientRect?.();
+        if (!rect || typeof window === 'undefined') return null;
+        const width = Math.min(680, Math.max(240, window.innerWidth - 32));
+        const maxLeft = Math.max(12, window.innerWidth - width - 12);
+        const left = Math.max(12, Math.min(rect.right + 10, maxLeft));
+        const bottom = Math.max(12, window.innerHeight - rect.bottom);
+        return { left: `${Math.round(left)}px`, bottom: `${Math.round(bottom)}px`, width: `${Math.round(width)}px` };
+      }
+      const tokensToday = Number(brief?.today?.tokens) || 0;
+      const button = h('button', {
+        ref: buttonRef, type: 'button',
+        className: `dshal-launcher${floating ? ' dshal-float-btn' : ''}`,
+        'aria-expanded': open ? 'true' : 'false', 'aria-haspopup': 'dialog',
+        title: '打开用量与余额面板',
+        onClick: () => {
+          if (!open) setPos(computePanelPosition());
+          setOpen(value => !value);
+        },
+      },
+        h('span', null, '用量 / 余额'),
+        h('span', { className: 'dshal-sub' }, tokensToday > 0 ? `今日 ${formatTokenCount(tokensToday, tokenUnit)}` : '查看详情'));
+      const panel = open && canPortal ? createPortal(h('section', {
+        ref: panelRef,
+        className: `dshal dshal-popover${floating ? ' dshal-floating-panel' : ''}`,
+        'data-scheme': scheme, role: 'dialog', 'aria-modal': 'false', 'aria-label': '用量与余额面板',
+        tabIndex: -1,
+        style: !floating && pos ? pos : undefined,
+      },
+        h('div', { className: 'dshal-popover-head' },
+          h('strong', null, '用量 / 余额'),
+          h('button', {
+            type: 'button', className: 'dshal-btn dshal-btn-ghost', 'aria-label': '关闭用量面板',
+            onClick: () => { setOpen(false); buttonRef.current?.focus?.(); },
+          }, '关闭')),
+        h(UsageCenter)), document.body) : null;
+      if (floating) {
+        if (!canPortal) return null;
+        return createPortal(h('div', { className: 'dshal', 'data-scheme': scheme }, button, panel), document.body);
+      }
+      return h('div', { className: 'dshal', 'data-scheme': scheme }, button, panel);
+    }
+
+    function OverlayFloatingEntry() {
+      const prefs = useEntryPrefs();
+      if (!prefs.floating || !prefs.slots.overlay) return null;
+      return h(UsageLauncher, { floating: true });
+    }
+
+    function MainUsagePage() {
+      const scheme = useScheme();
+      return h('div', { className: 'dshal dshal-main-host', 'data-scheme': scheme }, h(UsageCenter));
+    }
+
+    function NavPanelIcon({ size = 16 }) {
+      const iconSize = Number.isFinite(size) && size > 0 ? size : 16;
+      return h('svg', { width: iconSize, height: iconSize, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+        h('rect', { x: 2, y: 8.5, width: 3, height: 5.5, rx: 1, fill: 'currentColor' }),
+        h('rect', { x: 6.5, y: 5, width: 3, height: 9, rx: 1, fill: 'currentColor' }),
+        h('rect', { x: 11, y: 2, width: 3, height: 12, rx: 1, fill: 'currentColor' }));
     }
 
     function Config() {
@@ -2113,6 +3326,16 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
       const visibleProviders = filterProviders(providers, { query: providerQuery, filter: providerFilter });
       const scheme = useScheme();
       ensureStyles();
+      useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
+        const onBeforeUnload = event => {
+          if (!hasUnsavedChanges()) return;
+          event.preventDefault();
+          event.returnValue = '';
+        };
+        window.addEventListener('beforeunload', onBeforeUnload);
+        return () => window.removeEventListener('beforeunload', onBeforeUnload);
+      }, []);
       function onTabKeyDown(event, index) {
         let nextIndex;
         if (event.key === 'ArrowRight') nextIndex = (index + 1) % pageTabs.length;
@@ -2122,6 +3345,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         else return;
         event.preventDefault();
         const next = pageTabs[nextIndex];
+        if (!confirmDiscardUnsaved()) return;
         setActiveTab(next.id);
         tabRefs.current[next.id]?.focus();
       }
@@ -2150,7 +3374,10 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
               }
             }
             const data = await call('overview', {}, controller.signal);
-            if (alive && !controller.signal.aborted) setOverview(data);
+            if (alive && !controller.signal.aborted) {
+              syncSidebarVisibility(data.settings);
+              setOverview(data);
+            }
             const catalog = await call('modelCatalog', {}, controller.signal);
             if (alive && !controller.signal.aborted) {
               const byId = new Map((catalog.catalogs ?? []).map(entry => [entry.provider, entry]));
@@ -2202,7 +3429,7 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
             'aria-selected': activeTab === item.id, 'aria-controls': `dshal-panel-${item.id}`,
             tabIndex: activeTab === item.id ? 0 : -1, className: 'dshal-tab',
             ref: node => { if (node) tabRefs.current[item.id] = node; },
-            onClick: () => setActiveTab(item.id),
+            onClick: () => { if (confirmDiscardUnsaved()) setActiveTab(item.id); },
             onKeyDown: event => onTabKeyDown(event, index),
           }, item.label))),
         notice && h('p', { role: 'status', className: 'dshal-status', 'data-tone': 'err' }, notice),
@@ -2233,7 +3460,11 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
                 const hits = providerModelHits(item, providerQuery);
                 return h('button', {
                   key: item.id, type: 'button', className: 'dshal-provider', 'aria-selected': item.id === providerId,
-                  onClick: () => { setProviderId(item.id); setNotice(''); },
+                  onClick: () => {
+                    if (!confirmDiscardUnsaved()) return;
+                    setProviderId(item.id);
+                    setNotice('');
+                  },
                 },
                   h('span', { className: 'dshal-provider-top' },
                     h('span', { className: 'dshal-provider-name' }, item.name),
@@ -2258,7 +3489,13 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         UsagePanel, UsagePill, usageRanges, usageBreakdowns, trimZeros, formatInt, compactNumber, formatCny, formatUsd,
         formatPercent, cacheHitRate, formatBeijingClock, formatBeijingShortTime, usageCostText, heatLevel,
         providerDisplayName, usagePillLabel, readSessionTitleMap,
-        readCurrentSessionId, readInputDockHost, subscribeDockHost, slotVisible, QuotaDock, InputDock, ComposerDock, SidebarDock,
+        readCurrentSessionId, sessionIdFromProps, readInputDockHost, subscribeDockHost, slotVisible, QuotaDock, InputDock, ComposerDock, SidebarDock,
+        formatTokenCount, readTokenUnit, writeTokenUnit, shiftMonth, formatResetCountdown, tariffWindow, isPeakMinute,
+        budgetLevelText, resolveAccountSelection, TokenCount, BudgetBlock, QianwenConnect, DayDetail, MonthExplorer,
+        ExportSection, EntryPreferences, UsageCenter, UsageLauncher, OverlayFloatingEntry, MainUsagePage, NavPanelIcon,
+        setEntryPref, TOKEN_UNIT_KEY, FOLLOW_KEY, MANUAL_ACCOUNT_KEY,
+        subscribeSidebarVisibility, setSidebarLauncherVisible, syncSidebarVisibility,
+        stableEqual, alertKey, hasUnsavedChanges, confirmDiscardUnsaved, dirtyBanner, unsavedGuards, Settings,
       },
       apply(ctx) {
         pluginContext = ctx;
@@ -2269,6 +3506,20 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
               locale.register('dsh-api-limit-footer', localeId, dictionary)
             ));
             return () => disposeDictionaries.forEach(dispose => dispose());
+          });
+        }
+        const onShortcut = event => {
+          if (!entrySlots.overlay || event.defaultPrevented || event.repeat || !event.altKey || !event.shiftKey
+            || event.ctrlKey || event.metaKey || (event.code !== 'KeyU' && String(event.key ?? '').toLowerCase() !== 'u')) return;
+          const target = event.target;
+          if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')) return;
+          event.preventDefault();
+          setEntryPref('floating', !entryPrefs.floating);
+        };
+        if (typeof ctx.effect === 'function' && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          ctx.effect(() => {
+            window.addEventListener('keydown', onShortcut);
+            return () => window.removeEventListener('keydown', onShortcut);
           });
         }
         ensureStyles();
@@ -2284,6 +3535,43 @@ html:has(style[data-plugin="ds-bot"][data-dsh-bot="dsh-conversation"]) .dshal-do
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action', id: 'dsh-api-limit-sidebar', order: 100,
         }, SidebarDock));
+        ctx.slots.inject('main', () => {
+          entrySlots.main = true;
+          publishEntries();
+          const dispose = ctx.slots.register({ name: 'main', key: 'api-limit-usage' }, MainUsagePage);
+          return () => { entrySlots.main = false; publishEntries(); dispose(); };
+        });
+        ctx.slots.inject('shell.overlay', () => {
+          entrySlots.overlay = true;
+          publishEntries();
+          const dispose = ctx.slots.register({ name: 'shell.overlay', id: 'api-limit-floating', order: 10 }, OverlayFloatingEntry);
+          return () => { entrySlots.overlay = false; publishEntries(); dispose(); };
+        });
+        ctx.slots.inject('sidebar.panellist', () => {
+          entrySlots.nav = true;
+          let dispose = null;
+          const sync = () => {
+            if (entryPrefs.nav && dispose === null) {
+              dispose = ctx.slots.register({
+                name: 'sidebar.panellist', id: 'api-limit-usage', order: 10, label: '用量与余额',
+              }, NavPanelIcon);
+            } else if (!entryPrefs.nav && dispose !== null) {
+              const remove = dispose;
+              dispose = null;
+              remove();
+            }
+          };
+          const unsubscribe = subscribeEntries(sync);
+          sync();
+          publishEntries();
+          return () => {
+            unsubscribe();
+            dispose?.();
+            dispose = null;
+            entrySlots.nav = false;
+            publishEntries();
+          };
+        });
       },
     };
   },

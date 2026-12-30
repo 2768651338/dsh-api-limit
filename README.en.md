@@ -27,6 +27,13 @@ It ships 9 API balance presets (including a generic template, New API and Sub2AP
 - **Searchable usage overview and provider catalog**: filter both the overview and the provider page by name, ID or model name; the provider page also filters by enabled state and model-catalog availability, and shows model counts and matching models.
 - **Model usage ledger and cost estimates**: observe model stream events and persist the provider-reported input, cache read, cache write, output and reasoning tokens in a local ledger. The new **Usage & Spend** settings tab shows today / this month / all-time / selected-range totals, a 12-week activity heatmap, daily trend (tokens or estimated cost), breakdowns by model, provider or session, and the built-in reference rates. Only covered DeepSeek V4 family models receive a cost estimate; every other model still counts calls and tokens and is clearly marked "unpriced" rather than guessed.
 - **Light and dark themes**: follows DSH theme variables, with weight compensation on dark backgrounds, tabular numbers and respect for the reduced-motion preference.
+- **Daily/monthly cost budgets**: configure optional CNY or USD budgets in Global Settings. Below 80% is normal, 80% warns, 100% is critical; windows with unpriced calls below 100% show "cost incomplete" instead of passing off partial spend as total spend.
+- **Month calendar and day drill-down**: switch Activity between the 12-week heatmap and a navigable month calendar (future months disabled, "back to today"). Click a date to see per-model, provider and session breakdowns. The 12-week cells and daily trend bars are keyboard-focusable buttons that open the same day detail; closing restores focus to the originating button.
+- **Compact token units and live peak/off-peak banner**: switch between `K / M / B` and Chinese units (`万 / 百万 / 千万 / 亿 / 万亿`) with boundary-rounding promotion (999,999 → `1M`), full-value tooltips/accessibility labels, and cross-widget persistence; a live pill shows current peak/off-peak status and time to the next transition.
+- **Usage Center and multiple entry points**: the left sidebar bottom "用量 / 余额" button opens a floating panel (Esc or outside click to dismiss, focus moved inside); an optional sidebar navigation entry opens a full-width page in the `main` slot; an optional `shell.overlay` floating entry can also be toggled with `Alt (Option) + Shift + U` (ignored while typing in inputs).
+- **Follow current session**: inside the Usage Center, an opt-in toggle matches the main-view session's exact provider route ID. Manually picking a provider exits follow mode and remembers the manual choice; turning follow off restores it. Loading, missing-session or unmatched states keep the manual selection with explicit status text.
+- **Unsaved-change guard**: Global Settings, provider query configuration and alert thresholds detect unsaved edits. When anything is pending, a prominent "unsaved" banner appears at the top of the form and the matching save button is emphasized; switching tabs/providers or closing the window asks for confirmation so edits are never silently lost. Instant local preferences (token units, entry toggles) do not trigger false warnings.
+- **Extra query adapters and security hardening**: additional presets for DeepSeek host login balance (`deepseekAccount` service), Moonshot / Kimi (CN and Global), Z.ai / Zhipu balance, Z.ai global Token Plan, Qianwen personal Token Plan (PKCE device login, token stored only in DSH credentials), Ark CLI native binary lookup and host `creditBalance` services. Custom API endpoints support raw `Authorization`, `X-API-Key` and query-parameter auth; credentials echoed in upstream responses are rejected and never cached. HTTPS domains resolving entirely to `198.18.0.0/15` are treated as proxy fake-IP mappings, while literal IP or mixed private answers stay blocked. DeepSeek host account, Qianwen, Ark CLI and host credit-pool queries run only on explicit user action, never on the background timer.
 
 ![Quota rows in the provider settings](assets/route-light.png)
 
@@ -39,11 +46,11 @@ The same card in the dark theme:
 The npm package is `dsh-api-limit`; install the current version:
 
 ```bash
-npm view dsh-api-limit version   # 1.7.0
-dsh plugin --profile <profile> add dsh-api-limit@1.7.0
+npm view dsh-api-limit version   # 1.8.0
+dsh plugin --profile <profile> add dsh-api-limit@1.8.0
 ```
 
-You can also type `dsh-api-limit` or `dsh-api-limit@1.7.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.7.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
+You can also type `dsh-api-limit` or `dsh-api-limit@1.8.0` in the DSH plugin manager. Without a terminal, download `dsh-api-limit-1.8.0.tgz` from the [GitHub release](https://github.com/2768651338/dsh-api-limit/releases/latest) and install it as a local package.
 
 If the host asks for a restart after upgrading, restart DSH.
 
@@ -54,7 +61,7 @@ git clone https://github.com/2768651338/dsh-api-limit
 dsh plugin --profile <profile> add ./dsh-api-limit
 ```
 
-Requires DeepSeek Harness on desktop or web with a host version matching `>=0.3.0-rc.2 <0.4.0-0`, declared in `package.json` under `engines.dsh`. DS Bot's Bot mode needs a host that provides `conversation.input.dock` (available since 0.3.0-rc.2), and sidebar quota cards need the `sidebar.footer.action` slot. The plugin registers the `settings.section`, `conversation.composer.dock`, `conversation.input.dock` and `sidebar.footer.action` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
+Requires DeepSeek Harness on desktop or web with a host version matching `>=0.4.0-rc.2 <0.5.0-0`, declared in `package.json` under `engines.dsh`. Hosts still on DSH 0.3.x should keep using 1.7.0. DS Bot's Bot mode needs a host that provides `conversation.input.dock`, and sidebar quota cards need the `sidebar.footer.action` slot. The plugin registers the `settings.section`, `conversation.composer.dock`, `conversation.input.dock`, `sidebar.footer.action`, `shell.overlay`, `sidebar.panellist` and `main` slots, and uses the host's `settings`, `credentials`, `modelDirectories` and `llm` services.
 
 ## Quick start
 
@@ -85,6 +92,10 @@ The usage ledger lives in the local DSH plugin data domain `dsh_api_limit_usage`
 | Preset | Endpoint | Shown |
 | --- | --- | --- |
 | DeepSeek | `api.deepseek.com/user/balance` | balance, currency |
+| DeepSeek login account (host) | host `deepseekAccount` service (no API key) | CNY / USD wallets separately (topped-up and granted); explicit signed-out message |
+| Moonshot / Kimi (CN) | `api.moonshot.cn/v1/users/me/balance` | available, cash and voucher balances |
+| Kimi (Global) | `api.moonshot.ai/v1/users/me/balance` | available, cash and voucher balances |
+| Zhipu / Z.ai balance | `open.bigmodel.cn/api/paas/v4/balance` or `api.z.ai/api/paas/v4/balance` | total and available balance |
 | OpenRouter (key limit) | `openrouter.ai/api/v1/key` | remaining |
 | OpenRouter (credits) | `openrouter.ai/api/v1/credits` | total, used, remaining |
 | StepFun | `api.stepfun.com/v1/accounts` | balance |
@@ -102,6 +113,12 @@ Kimi For Coding, Zhipu GLM, Zhipu GLM Team, MiniMax, ZenMux, OpenCode Go, Comman
 
 These endpoints return quota windows (5-hour / weekly / monthly) and accumulated usage; the plugin normalizes labels, values and reset times before rendering.
 
+In addition to `Z.ai GLM Coding Plan (Global api.z.ai)`, three Token Plan presets do not use an inference API key:
+
+- **Qianwen Token Plan personal**: PKCE device-code authorization through the official `account.qianwenai.com` verification page; the access token is saved only in the DSH credential store (`API_LIMIT_QIANWEN_AUTH`) and never sent to the browser, with no fallback to the inference API key. Removing local authorization only deletes the local credential. China-region personal plans only (official CLI read-only endpoints).
+- **Volcengine Coding Plan (Ark CLI)**: requires the official native `arkcli` binary absolute path (scripts/`.cmd` wrappers rejected) and an explicit profile name; runs read-only `usage plan --product coding-plan` with non-interactive stdin, a minimal environment whitelist, timeout and 1 MiB output cap, without reading CLI auth files.
+- **Host credit pool (CreditBalance)**: reads package quotas and expiry from an in-process host `creditBalance` service supplied by an account-pool plugin; never reads AK/SK, never exposes failed accounts' errors and never reports a failed lookup as zero balance.
+
 OpenDesign uses the separate Vela control-plane quota API; its control key is not an inference API key. A key saved manually in DSH takes precedence. Otherwise the plugin automatically checks `VELA_CONTROL_KEY` and then the local official Vela CLI `prod` login profile, so users who have run `vela login` do not need to copy the key again. You can also save a key in the settings page; it stays in the DSH credential store and overrides automatic discovery. The workspace ID is optional: when left blank, the plugin reads the official workspace directory at `/api/v1/workspaces`, selects a workspace whose membership and lifecycle are both `active` (preferring the personal workspace, otherwise the first eligible entry), and queries that workspace's Token Plan. An explicit workspace ID skips the directory request. Each credit window is shown as its own remaining percentage; the 5-hour and weekly windows are never merged or summed. A missing active plan, an undetermined default workspace and control-plane access denial each have their own message and are never reported as zero quota.
 
 ### Custom scripts
@@ -114,6 +131,7 @@ Any JSON endpoint can be parsed with a script, whose returned fields map to bala
 | --- | --- | --- |
 | Enable usage query | on | When off, no quota requests are made, no new model usage is recorded, and nothing is shown under the composer. The existing usage ledger remains viewable. |
 | Show usage & spend quick pill | on | Shows today's estimate, last-call cost and model next to the quota line; turning it off hides only the pill and keeps recording usage. |
+| Show sidebar usage entry | on | Shows the "用量 / 余额" launcher button at the left sidebar footer; turning it off hides only that button, without affecting the ledger, the sidebar navigation page, the floating entry or the composer quota line. |
 | Timeout (seconds) | 10 | Per-request timeout, 3–60 seconds. |
 | Auto query interval (minutes) | 30 | 0 means no automatic query; only manual queries. |
 | History retention (days) | 30 | Keep snapshots for 1–365 days; at most 500 snapshots per provider. |
@@ -209,7 +227,7 @@ npm test                       # offline regression; two online tests skip by de
 DSH_API_LIMIT_LIVE=1 npm test   # also hit real endpoints
 ```
 
-Automated regression covers offline paths, component logic, pricing and ledger math, stream `usage` event capture and unpriced-model handling. On 2026-12-23, `npm test` ran 117 tests: 115 passed, 0 failed, and 2 online TLS / DNS tests were skipped; all six entry files and `tests/usage.test.mjs` passed `node --check`. A real-host run started an isolated DSH 0.3.0-rc.3 Web host under a fresh `DSH_HOME` on drive E and installed the 1.7.0 package. Walking through **More → Settings → 模型 API 额度 → 用量与花费** passed 14/14 checks: 7-day and 30-day range switches, refresh, scrolled sections, non-duplicated month labels on the heat grid, 84 heat cells, no `undefined`/`NaN`, and no uncaught page errors. The isolated profile had no model-provider credentials, so no live model call was made there and the ledger started empty; real-provider billing reconciliation was not performed, and stream `usage` capture is covered by automated tests. Amounts shown in the UI are estimates from the built-in reference table and are not an actual invoice.
+Automated regression covers offline paths, component logic, pricing and ledger math, budgets, calendar drill-down, CSV/JSON export safety, Qianwen authorization state, host account and credit-pool parsing, stream `usage` event capture and unpriced-model handling. On 2026-12-30, `npm test` ran 138 tests: 136 passed, 0 failed, and 2 online TLS / DNS tests were skipped; all nine runtime JS entry files passed `node --check`. A real-host run installed the 1.8.0 package into an isolated DSH 0.4.0-rc.2 Web host under a fresh `DSH_HOME` on drive E with the official `dsh plugin --profile web add` command, without any version exemption. Walking through **账号菜单 → 设置 → 模型 API 额度** passed 39/39 checks: host provider directory readiness, install admission, all four tabs, global settings save/readback, provider query configuration persistence, sidebar popover focus and Escape round trip, main-panel navigation, floating-entry placement at the bottom-right without covering host buttons, and its keyboard shortcut, with 0 console errors and 0 uncaught page errors; see the [0.4.0-rc.2 verification record](docs/testing/verification-dsh-0.4.0-rc.2.md) (in Chinese). The isolated profile had no model-provider credentials, so no live model call or provider billing reconciliation was performed there, the composer dock and live quota cards were not rendered, and stream `usage` capture is covered by automated tests plus the unchanged 0.4.0 `llm/stream` contract. The earlier full-feature run remains in the [1.7.0 extension verification record](docs/testing/verification-usage-extensions-1.7.0.md). Amounts shown in the UI are estimates from the built-in reference table and are not an actual invoice.
 
 Layout:
 

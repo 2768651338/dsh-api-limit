@@ -22,6 +22,10 @@ const presets = {
   stepfun: 'https://api.stepfun.com/v1/accounts',
   siliconflowCn: 'https://api.siliconflow.cn/v1/user/info',
   siliconflowGlobal: 'https://api.siliconflow.com/v1/user/info',
+  moonshot: 'https://api.moonshot.cn/v1/users/me/balance',
+  moonshotGlobal: 'https://api.moonshot.ai/v1/users/me/balance',
+  zaiBalance: 'https://api.z.ai/api/paas/v4/balance',
+  zhipuBalance: 'https://open.bigmodel.cn/api/paas/v4/balance',
 };
 
 export function endpoint(value, allowQuery = false) {
@@ -85,15 +89,18 @@ export function baseUrlFromDescriptors(provider, entries, descriptors) {
 
 export function normalizeQuery(input) {
   if (!input || typeof input !== 'object') throw new QueryError('invalidQuery');
-  const { preset, auth } = input;
-  if (preset !== 'custom' && !Object.hasOwn(presets, preset) && !templatePresets.has(preset)) throw new QueryError('invalidQuery');
-  if (!['bearer', 'x-api-key', 'none'].includes(auth) || (preset !== 'custom' && auth !== 'bearer')) {
+  const { preset } = input;
+  const auth = preset === 'deepseekAccount' ? 'none' : input.auth;
+  if (preset !== 'custom' && preset !== 'deepseekAccount' && !Object.hasOwn(presets, preset) && !templatePresets.has(preset)) throw new QueryError('invalidQuery');
+  if (preset !== 'deepseekAccount' && (!['bearer', 'raw', 'x-api-key', 'query', 'none'].includes(auth)
+    || (preset !== 'custom' && auth !== 'bearer'))) {
     throw new QueryError('invalidAuth');
   }
-  const ref = typeof input.ref === 'string' ? input.ref.trim() : '';
+  const ref = preset === 'deepseekAccount' ? '' : (typeof input.ref === 'string' ? input.ref.trim() : '');
   if (ref && (!/^[A-Za-z0-9_][A-Za-z0-9_./:-]{0,127}$/.test(ref) || auth === 'none')) {
     throw new QueryError('invalidCredentialRef');
   }
+  if (preset === 'deepseekAccount') return { preset, auth: 'none', ref: '' };
   if (preset !== 'custom') {
     if (!templatePresets.has(preset)) return { preset, auth, ref };
     const rawUrl = typeof input.url === 'string' ? input.url : '';
@@ -122,7 +129,13 @@ export function normalizeQuery(input) {
     paths[key] = path;
   }
   if (Object.keys(paths).length === 0) throw new QueryError('missingPaths');
-  return { preset, auth, ref, url, unit, paths };
+  let queryParam = '';
+  if (auth === 'query') {
+    queryParam = typeof input.queryParam === 'string' && input.queryParam.trim()
+      ? input.queryParam.trim() : 'key';
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(queryParam)) throw new QueryError('invalidQueryParam');
+  }
+  return queryParam ? { preset, auth, ref, url, unit, queryParam, paths } : { preset, auth, ref, url, unit, paths };
 }
 
 export function resolveApiQuery(input, readProviderBaseUrl) {
@@ -184,26 +197,54 @@ for (const [address, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 
 const globalIPv6 = new BlockList();
 globalIPv6.addSubnet('2000::', 3, 'ipv6');
 
-function lookupPublic(host, options, callback) {
+function isBenchmarkFakeIp(address) {
+  const match = /^198\.(18|19)\.\d{1,3}\.\d{1,3}$/.exec(String(address));
+  return Boolean(match) && isIP(address) === 4;
+}
+
+function isPublicAddress(address, family) {
+  if (family === 4) return !blocked.check(address, 'ipv4');
+  if (family !== 6) return false;
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address);
+  if (mapped) return !blocked.check(mapped[1], 'ipv4');
+  return globalIPv6.check(address, 'ipv6') && !blocked.check(address, 'ipv6');
+}
+
+/**
+ * Strict anti-rebinding rule with one narrow exception: an HTTPS domain name
+ * whose DNS answers are *all* 198.18.0.0/15 benchmark addresses is a local
+ * proxy/TUN fake-IP mapping. Literal 198.18.x.x URLs and mixed private/public
+ * answers are still rejected.
+ */
+export function selectPublicAddresses(url, rawAddresses) {
+  const target = url instanceof URL ? url : URL.parse(String(url));
+  const addresses = (Array.isArray(rawAddresses) ? rawAddresses : [])
+    .map(entry => ({ address: String(entry?.address ?? ''), family: Number(entry?.family) || isIP(String(entry?.address ?? '')) }))
+    .filter(entry => entry.family === 4 || entry.family === 6);
+  if (!target || addresses.length === 0) return [];
+  if (addresses.every(entry => isPublicAddress(entry.address, entry.family))) return addresses;
+  const hostname = target.hostname.replace(/^\[|\]$/g, '');
+  const proxySynthetic = target.protocol === 'https:' && isIP(hostname) === 0
+    && addresses.every(entry => isBenchmarkFakeIp(entry.address));
+  return proxySynthetic ? addresses : [];
+}
+
+function lookupPublic(targetUrl, host, options, callback) {
   lookup(host, { all: true }, (error, addresses) => {
     if (error) return callback(error);
-    const publicAddresses = addresses.filter(({ address, family }) => family === 4
-      ? !blocked.check(address, 'ipv4')
-      : family === 6 && globalIPv6.check(address, 'ipv6') && !blocked.check(address, 'ipv6'));
-    if (publicAddresses.length !== addresses.length || !publicAddresses.length) {
-      return callback(new QueryError('privateEndpoint'));
-    }
-    if (options.all) return callback(null, publicAddresses);
-    const candidate = publicAddresses.find(({ family }) => !options.family || family === options.family);
-    if (!candidate) return callback(new QueryError('networkError', 502));
+    const allowed = selectPublicAddresses(targetUrl, addresses);
+    if (!allowed.length) return callback(new QueryError('privateEndpoint'));
+    if (options.all) return callback(null, allowed);
+    const candidate = allowed.find(({ family }) => !options.family || family === options.family) ?? allowed[0];
     callback(null, candidate.address, candidate.family);
   });
 }
 
 export function readJson(url, headers, signal, method = 'GET', body) {
+  const target = url instanceof URL ? url : new URL(String(url));
   return new Promise((resolve, reject) => {
-    const outgoing = request(url, {
-      method, agent: false, lookup: lookupPublic, rejectUnauthorized: true,
+    const outgoing = request(target, {
+      method, agent: false, lookup: (host, options, cb) => lookupPublic(target, host, options, cb), rejectUnauthorized: true,
       headers, signal, maxHeaderSize: 16_384,
     }, (incoming) => {
       incoming.on('error', reject);
@@ -260,7 +301,7 @@ function decimalsDifference(total, used) {
   return Number((total - used).toFixed(12));
 }
 
-function metricsFor(query, data) {
+export function metricsFor(query, data) {
   switch (query.preset) {
     case 'stepfun': {
       if (isAmount(data?.balance)) return { metrics: [metric('balance', data.balance, 'CNY', 'account')] };
@@ -272,6 +313,35 @@ function metricsFor(query, data) {
       if (isAmount(balance)) {
         const unit = query.preset === 'siliconflowCn' ? 'CNY' : 'USD';
         return { metrics: [metric('balance', balance, unit, 'account')] };
+      }
+      break;
+    }
+    case 'moonshot':
+    case 'moonshotGlobal': {
+      const body = data?.data;
+      const available = body?.available_balance;
+      if (isAmount(available)) {
+        const fallbackUnit = query.preset === 'moonshot' ? 'CNY' : 'USD';
+        const unit = typeof body?.currency === 'string' && /^[A-Z]{3}$/.test(body.currency) ? body.currency : fallbackUnit;
+        const metrics = [metric('balance', available, unit, 'account')];
+        if (isAmount(body.cash_balance)) metrics.push(metric('topped_up_balance', body.cash_balance, unit, 'account'));
+        if (isAmount(body.voucher_balance)) metrics.push(metric('granted_balance', body.voucher_balance, unit, 'account'));
+        return { metrics, available: Number(available) > 0 };
+      }
+      break;
+    }
+    case 'zaiBalance':
+    case 'zhipuBalance': {
+      const body = data?.data ?? data;
+      const total = isAmount(body?.total_balance) ? body.total_balance : body?.available_balance;
+      if (isAmount(total)) {
+        const fallbackUnit = query.preset === 'zhipuBalance' ? 'CNY' : 'USD';
+        const unit = typeof body?.currency === 'string' && /^[A-Z]{3}$/.test(body.currency) ? body.currency : fallbackUnit;
+        const metrics = [metric('balance', total, unit, 'account')];
+        if (isAmount(body.available_balance) && Number(body.available_balance) !== Number(total)) {
+          metrics.push(metric('remaining', body.available_balance, unit, 'account'));
+        }
+        return { metrics };
       }
       break;
     }
@@ -321,14 +391,52 @@ function metricsFor(query, data) {
   throw new QueryError('invalidResponse', 502);
 }
 
+function encodedVariants(secret) {
+  const lowerEscapes = value => value.replace(/%[0-9a-f]{2}/gi, escape => escape.toLowerCase());
+  return [...new Set([
+    secret,
+    encodeURIComponent(secret),
+    new URLSearchParams({ key: secret }).toString().slice(4),
+  ].map(lowerEscapes))];
+}
+
+/** Reject upstream payloads that reflect the credential in a string field. */
+export function assertNoCredentialEcho(payload, credential) {
+  if (typeof credential !== 'string' || credential.length < 8) return;
+  const variants = encodedVariants(credential);
+  let visited = 0;
+  const walk = (value, depth) => {
+    if (++visited > 20_000 || depth > 10) return;
+    if (typeof value === 'string') {
+      const normalized = value.replace(/%[0-9a-f]{2}/gi, escape => escape.toLowerCase());
+      if (variants.some(variant => variant && normalized.includes(variant))) {
+        throw new QueryError('credentialEcho', 502);
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+    } else if (value && typeof value === 'object') {
+      for (const item of Object.values(value)) walk(item, depth + 1);
+    }
+  };
+  walk(payload, 0);
+}
+
 export async function queryUsage(query, credential, parentSignal, timeoutMs = 12_000) {
-  const url = endpoint(templatePresets.has(query.preset) ? templateUrl(query) : (query.url ?? presets[query.preset]));
+  if (query.preset === 'deepseekAccount') throw new QueryError('invalidQuery');
+  const url = endpoint(templatePresets.has(query.preset) ? templateUrl(query) : (query.url ?? presets[query.preset]), true);
   const headers = { Accept: 'application/json', 'Accept-Encoding': 'identity' };
   if (query.auth !== 'none') {
     if (!credential) throw new QueryError('missingCredential');
     if (!/^[\x21-\x7e]{1,4096}$/.test(credential)) throw new QueryError('invalidCredential');
     if (query.auth === 'bearer') headers.Authorization = `Bearer ${credential}`;
-    else headers['X-API-Key'] = credential;
+    else if (query.auth === 'raw') headers.Authorization = credential;
+    else if (query.auth === 'x-api-key') headers['X-API-Key'] = credential;
+    else if (query.auth === 'query') {
+      if (url.searchParams.has(query.queryParam)) throw new QueryError('endpointHasParameters');
+      url.searchParams.set(query.queryParam, credential);
+    }
   }
   if (query.preset === 'newapi') {
     headers['Content-Type'] = 'application/json';
@@ -337,7 +445,9 @@ export async function queryUsage(query, credential, parentSignal, timeoutMs = 12
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline;
   try {
-    return { ...metricsFor(query, await readJson(url, headers, signal)), checkedAt: new Date().toISOString() };
+    const data = await readJson(url, headers, signal);
+    if (query.auth !== 'none') assertNoCredentialEcho(data, credential);
+    return { ...metricsFor(query, data), checkedAt: new Date().toISOString() };
   } catch (error) {
     if (error instanceof QueryError) throw error;
     if (deadline.aborted) throw new QueryError('timeout', 504);

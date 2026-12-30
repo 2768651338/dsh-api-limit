@@ -6,7 +6,7 @@
 
 给 DeepSeek Harness 的每一个模型服务商配置专属的余额 / 额度查询接口，并在本机自动记录每次模型调用的 Token 用量、调用次数与估算花费。额度默认显示在对话输入框附近的一行里，也可以放到左侧边栏底部；同一个服务商下的所有模型共用一份查询配置，密钥默认复用你已经在设置里保存的那一个。
 
-内置 9 个 API 余额预设（含通用模板、New API、Sub2API）、11 个 Token Plan 额度预设，也可以写一段沙箱脚本自己解析任意接口。
+内置 14 个 API 余额预设（含 DeepSeek 登录账户余额、Moonshot/Kimi、Z.ai/智谱开放平台、通用模板、New API、Sub2API）、15 个 Token Plan 额度预设（含千问个人版 OAuth 授权、Ark CLI、宿主 CreditBalance 积分池），也可以写一段沙箱脚本自己解析任意接口。
 
 ![设置页](assets/settings-light.png)
 
@@ -25,6 +25,12 @@
 - **阈值预警与多服务商总览**：为余额/剩余额度或计划百分比设置提醒，在设置页和当前服务商额度行显示；不同单位分开展示，不混合求和。
 - **可搜索的用量总览与服务商目录**：总览和服务商页都能按名称、ID 或模型名即时筛选；服务商页还支持按开启状态、是否有模型目录筛选，并显示模型数量与命中的模型。
 - **模型用量账本与花费估算**：自动监听模型的流式返回，把服务商上报的输入、缓存读、缓存写、输出与思考 Token 记到本机账本；设置页新增「用量与花费」，按近 7 天、近 30 天、本月或全部查看今日 / 本月 / 累计概览、12 周活跃热力图、每日趋势、模型 / 服务商 / 会话分布与内置参考价。仅覆盖的 DeepSeek 系列计入估算金额，其余模型只计 Token 与次数并标为「未计价」，不猜测价格。
+- **日/月费用预算**：在「全局设置」配置 CNY 或 USD 的每日、每月预算上限；低于 80% 正常、达到 80% 接近预算、达到 100% 已超预算。含未计价调用且尚未超支时明确显示「费用不完整」，不会把部分金额冒充总花费。
+- **月历翻页与按日下钻**：活跃度支持「近 12 周 / 月历」切换；月历可 ‹ › 翻月（禁翻未来月、支持「回到今天」），点击日期查看当天模型、服务商与会话拆分。12 周热力格和每日趋势柱也可直接点击或用键盘查看当天明细，关闭明细后焦点归还触发控件。
+- **数字单位与实时时段提示**：Token 缩写可在 `K / M / B` 与中文（万 / 百万 / 千万 / 亿 / 万亿）之间切换，带舍入进位提升与完整数值悬浮/无障碍标签，偏好持久化并在同屏各入口同步；用量工具栏实时显示当前峰/谷时段与切换倒计时。
+- **用量中心与多入口访问**：侧边栏底部「用量 / 余额」按钮点击弹出完整面板（Esc / 点外部关闭、焦点自动移入），可在「全局设置」中关闭该常驻按钮；可开启侧栏主导航项在主区域查看独立用量页；也可用「备用悬浮入口」或快捷键 `Alt（Option）+ Shift + U` 打开（输入框内不触发）。
+- **跟随当前会话（用量中心内）**：默认关闭；开启后按完整路由 ID 精确匹配主视图会话的服务商，手动切换下拉框立即退出跟随并记忆手动选择，关闭跟随恢复手动选择；未匹配或路由加载中时显示明确状态，不乱切同品牌其他账号。
+- **未保存改动防呆**：全局设置、服务商查询配置与额度阈值预警都会有未保存改动检测；一旦改动尚未点击保存，表单顶部会显眼提示「未保存」并强调对应保存按钮，切换页签/服务商或关闭窗口时会二次确认，避免误以为已保存成功。数字单位、入口开关等即时生效的本机偏好不会误报。
 - **亮暗主题**：跟随 DSH 的亮色 / 暗色主题，并针对暗色主题补偿字重、等宽数字与低动效偏好。
 
 ![模型服务商里的额度查询](assets/route-light.png)
@@ -38,11 +44,11 @@
 npm 包名为 `dsh-api-limit`，安装当前版本：
 
 ```bash
-npm view dsh-api-limit version   # 1.7.0
-dsh plugin --profile <profile> add dsh-api-limit@1.7.0
+npm view dsh-api-limit version   # 1.8.0
+dsh plugin --profile <profile> add dsh-api-limit@1.8.0
 ```
 
-也可以在 DSH 的插件管理器里输入 `dsh-api-limit` 或 `dsh-api-limit@1.7.0` 安装。不使用命令行时，从 [GitHub Release](https://github.com/2768651338/dsh-api-limit/releases/latest) 下载 `dsh-api-limit-1.7.0.tgz`，在插件管理器里选择本地包安装。
+也可以在 DSH 的插件管理器里输入 `dsh-api-limit` 或 `dsh-api-limit@1.8.0` 安装。不使用命令行时，从 [GitHub Release](https://github.com/2768651338/dsh-api-limit/releases/latest) 下载 `dsh-api-limit-1.8.0.tgz`，在插件管理器里选择本地包安装。
 
 升级后如果宿主提示需要重启，重启 DSH 即可。
 
@@ -53,7 +59,7 @@ git clone https://github.com/2768651338/dsh-api-limit
 dsh plugin --profile <profile> add ./dsh-api-limit
 ```
 
-要求：DeepSeek Harness 桌面端或 Web 端，宿主版本范围为 `>=0.3.0-rc.2 <0.4.0-0`（已在 `package.json` 的 `engines.dsh` 中声明）。DS Bot 的 Bot 模式需要宿主提供 `conversation.input.dock`（0.3.0-rc.2 起）；侧边栏额度卡片需要宿主提供 `sidebar.footer.action` 插槽。插件注册 `settings.section`、`conversation.composer.dock`、`conversation.input.dock` 与 `sidebar.footer.action` 插槽，并读取宿主的 `settings`、`credentials`、`modelDirectories`、`llm` 服务。
+要求：DeepSeek Harness 桌面端或 Web 端，宿主版本范围为 `>=0.4.0-rc.2 <0.5.0-0`（已在 `package.json` 的 `engines.dsh` 中声明）。仍在使用 DSH 0.3.x 的宿主请继续安装 1.7.0。DS Bot 的 Bot 模式需要宿主提供 `conversation.input.dock`；侧边栏额度卡片需要宿主提供 `sidebar.footer.action` 插槽。插件注册 `settings.section`、`conversation.composer.dock`、`conversation.input.dock`、`sidebar.footer.action`、`shell.overlay`、`sidebar.panellist` 与 `main` 插槽，并读取宿主的 `settings`、`credentials`、`modelDirectories`、`llm` 服务。
 
 ## 快速开始
 
@@ -84,11 +90,15 @@ dsh plugin --profile <profile> add ./dsh-api-limit
 | 预设 | 接口 | 显示 |
 | --- | --- | --- |
 | DeepSeek | `api.deepseek.com/user/balance` | 余额、币种 |
+| DeepSeek 登录账户余额（宿主） | 宿主 `deepseekAccount` 服务（无需 API Key） | 按 CNY / USD 分开显示充值、赠送与合计；未登录明确提示 |
 | OpenRouter（密钥额度） | `openrouter.ai/api/v1/key` | 剩余额度 |
 | OpenRouter（账户余额） | `openrouter.ai/api/v1/credits` | 总额度、已使用、剩余 |
 | 阶跃星辰 | `api.stepfun.com/v1/accounts` | 余额 |
 | 硅基流动（中国站） | `api.siliconflow.cn/v1/user/info` | 总余额 |
 | 硅基流动（国际站） | `api.siliconflow.com/v1/user/info` | 总余额 |
+| Moonshot / Kimi 开放平台 | `api.moonshot.cn/v1/users/me/balance` | 可用余额、现金、代金券 |
+| Kimi 国际站开放平台 | `api.moonshot.ai/v1/users/me/balance` | 可用余额、现金、代金券 |
+| 智谱开放平台 / Z.ai 全球 | `open.bigmodel.cn/api/paas/v4/balance` / `api.z.ai/api/paas/v4/balance` | 总余额、可用余额 |
 | 通用模板 | `{{baseUrl}}/user/balance` | 余额（USD） |
 | New API | `{{baseUrl}}/api/user/self` | 剩余、已使用、限额（quota ÷ 500000） |
 | Sub2API | `{{baseUrl}}/v1/usage` | 剩余、已使用、限额 |
@@ -100,6 +110,14 @@ dsh plugin --profile <profile> add ./dsh-api-limit
 Kimi For Coding、智谱 GLM、智谱 GLM 团队版、MiniMax、ZenMux、OpenCode Go、Command Code、Ollama Cloud、小米 MiMo Token Plan、火山方舟、OpenDesign。
 
 这些接口返回额度窗口（5 小时 / 周 / 月等）与累计用量，插件会把标签、数值和重置时间归一化后显示。
+
+除上述 API Key 套餐外，还有 `Z.ai GLM Coding Plan（国际站）`（`api.z.ai`、裸 API Key）以及以下三个不走推理 API Key 的特殊预设：
+
+- **千问 Token Plan 个人版**：在服务商配置中点击「连接千问账户」，通过 PKCE 设备码流程在千问官方页面授权；访问令牌只保存到 DSH 凭据库（引用名 `API_LIMIT_QIANWEN_AUTH`），不会返回给浏览器，也不会回退借用推理 API Key。「移除本机授权」只删除本机凭据，不撤销服务端授权。仅支持中国区个人版，使用官方 CLI 的非公开接口。
+- **火山方舟 Coding Plan（Ark CLI）**：需先自行安装并登录官方 Ark CLI。填写原生 `arkcli` 二进制绝对路径（拒绝 `.cmd`/`.bat`/`.ps1`/`.js` 包装器）与明确的 profile 名称后，插件以非交互 stdin、15 秒超时、1 MiB 输出上限与环境变量白名单执行只读 `usage plan --product coding-plan`，展示 5 小时/周/月窗口，不读取 CLI 认证文件、不自动登录。
+- **宿主账号池积分（CreditBalance）**：当宿主已挂载第三方账号池插件提供的 `creditBalance` 服务时，按积分包显示剩余比例与到期时间（多账号标注昵称），跳过过期或读取失败的包、不读取 AK/SK、不把查询失败当 0。宿主未提供该服务时明确提示不支持。
+
+这三个预设以及「DeepSeek 登录账户余额」不参与后台定时自动查询，只在你手动点击「查询当前账户 / 立即查询」或试运行时执行。
 
 OpenDesign 使用 Vela 控制面的独立查询接口，控制面密钥与推理 API Key 分开：查询时优先使用手动保存到 DSH 的密钥；没有时自动读取 `VELA_CONTROL_KEY`，再读取本机官方 Vela CLI 的 `prod` 登录配置，因此运行过 `vela login` 的用户无需再次复制密钥。也可以在设置页手动保存密钥，它会保存在 DSH 凭据库中并优先于自动发现。工作区 ID 可选：留空时先用控制面密钥读取官方工作区目录 `/api/v1/workspaces`，在成员状态和生命周期均为 `active` 的工作区中选择（个人工作区优先，否则取首个可用工作区），再查询该工作区的 Token Plan；显式填写时直接查询指定工作区。各额度窗口分别显示剩余信用点百分比，不把 5 小时与周窗口合并或求和。当前工作区没有生效的 Token Plan、无法确定工作区或控制面拒绝访问时会显示对应提示，不会把失败当成零额度。详见 [使用说明的 OpenDesign 小节](docs/usage.md#token-plan-额度)。
 
@@ -113,6 +131,7 @@ OpenDesign 使用 Vela 控制面的独立查询接口，控制面密钥与推理
 | --- | --- | --- |
 | 启用用量查询 | 开 | 关闭后不再请求额度、不记录新的模型用量，输入框附近也不显示。已有用量账本仍可查看。 |
 | 显示用量与花费快捷提示 | 开 | 在额度行旁显示今日估算、上次调用与模型；关闭只隐藏快捷提示，不影响账本。 |
+| 显示侧边栏用量入口 | 开 | 在左侧边栏底部显示「用量 / 余额」按钮；关闭只隐藏该按钮，不影响账本、主区域导航页、备用悬浮入口或输入框附近额度行。 |
 | 超时时间（秒） | 10 | 单次请求超时，允许 3–60 秒。 |
 | 自动查询间隔（分钟） | 30 | 0 表示不自动查询，只在你手动查询时请求。 |
 | 历史保留天数 | 30 | 保留额度快照 1–365 天；每个服务商最多保留 500 个快照。 |
@@ -121,10 +140,13 @@ OpenDesign 使用 Vela 控制面的独立查询接口，控制面密钥与推理
 | 额度显示位置 | 输入框附近（自动） | 可改为左侧边栏底部；卡片默认逐行显示各项额度。 |
 | 仅显示当前选中的服务商 | 关 | 仅在额度显示位置为左侧边栏时可设。开启后只显示当前会话使用的服务商，无法识别当前服务商时不显示额度卡片。 |
 | 侧边栏卡片形式 | 明细列表 | 可改为「圆圈百分比」：可换算的剩余额度用圆环和居中百分比显示，其余数值仍按明细列出。 |
+| 预算币种与每日/每月上限 | CNY / 留空 | 日/月估算费用预算；80% 接近预算、100% 已超预算，含未计价且未超支时标记费用不完整。 |
 
 字段开关只影响快捷额度展示（输入框附近的单行与侧边栏卡片，包括明细列表和圆圈百分比两种形式），悬停明细始终完整；全部取消勾选且已有结果时显示「暂无显示字段」。侧边栏卡片右上角的折叠按钮可以收起或展开卡片，收起后只保留服务商名称和预警（如有）；折叠状态保存在本机浏览器，刷新或重启后保留。
 
 圆圈百分比优先直接展示服务商返回的百分比窗口。对于同一额度分类、单位和作用域的金额，只有对应数值唯一时才换算：优先用「剩余额度 ÷ 上限」，没有唯一剩余值时用「（上限 − 已用）÷ 上限」或「余额 ÷（余额 + 已用）」。重复项、跨单位或跨作用域、缺少分母的数值不换算，继续列在圆环下方的明细行里。百分比最多保留两位小数；圆环的填充最多一圈。
+
+「用量与花费」底部提供「在侧栏显示用量导航页」和「备用悬浮入口（Alt/Option + Shift + U）」两个本机浏览器开关。前者要求宿主同时提供 `main` 与 `sidebar.panellist` 槽位，开启后侧栏会出现导航项并在主区域显示用量中心；后者要求宿主挂载 `shell.overlay` 槽位。快捷键在输入框、文本域或可编辑区域中不会触发。侧边栏底部常驻「用量 / 余额」按钮（显示今日 Token 缩写）不受「额度显示位置」影响，点击可弹出用量中心面板。
 
 ### 历史、预警与总览
 
@@ -179,6 +201,7 @@ OpenDesign 使用 Vela 控制面的独立查询接口，控制面密钥与推理
 - 默认复用 DSH 凭据存储里该服务商的 API Key；「使用新的密钥」才会写入插件自己的凭据，且不展示已保存的值。
 - 脚本在 `node:vm` 沙箱中执行，1 秒超时、禁用代码生成，不能访问文件系统、网络与宿主全局对象。
 - 额度行只渲染纯文本，不注入 HTML。
+- 查询地址必须是 HTTPS；默认只连公网域名、拒绝 IP 字面量与私网/保留地址。唯一窄例外：当 HTTPS 域名解析结果全部是 `198.18.0.0/15` 段地址时，视为本机代理（Clash/Mihomo TUN）的 fake-IP 映射放行；字面量 `198.18.x.x`、混合公网与私网或内网地址仍拒绝。重定向不跟随，响应体上限 256 KB。上游响应若回显本次发送的密钥原文或其 URL 编码形式，会被拦截为 `credentialEcho` 且绝不写入缓存。
 - 模型用量账本只保存在本机 DSH 插件数据域，记录服务商、模型、可选会话 ID、调用时间与 Token 数量，不保存提示词、回复内容或密钥。
 
 ## 常见问题
@@ -202,19 +225,22 @@ npm test                       # 离线回归；两项在线测试默认跳过
 DSH_API_LIMIT_LIVE=1 npm test   # 额外请求真实接口
 ```
 
-自动化回归覆盖离线路径、组件逻辑、模型用量计价与账本统计、宿主流式 `usage` 事件入账及未计价模型处理。2026-12-23 本轮 `npm test` 为 117 项：115 通过、0 失败、2 项在线 TLS / DNS 用例跳过；六个入口文件与 `tests/usage.test.mjs` 通过 `node --check`。真实宿主验证在 E 盘新建的隔离 `DSH_HOME` 中进行：启动真实 DSH 0.3.0-rc.3 Web 宿主并安装 1.7.0 包，通过界面「更多 → 设置 → 模型 API 额度 → 用量与花费」完成 14/14 项检查，覆盖 7 天与 30 天切换、刷新、滚动区块、热力月份标签不重复、84 热力格及无 `undefined`/`NaN`、无未捕获页面异常。隔离 profile 没有配置任何模型服务商凭据，因此真实宿主内没有发起模型调用，账本初始为空；未使用真实服务商凭据做在线用量对账，流式 `usage` 入账由自动化测试覆盖。界面展示的金额是按内置参考价计算的估算值，不等同于实际账单。
+自动化回归覆盖离线路径、组件逻辑、模型用量计价与账本统计、预算分级与费用不完整保护、月历与按日明细、CSV/JSON 安全导出、千问授权状态与凭据存储边界、宿主积分包解析、宿主 DeepSeek 登录账户、Ark CLI 参数校验、宿主流式 `usage` 事件入账及未计价模型处理。2026-12-30 本轮 `npm test` 为 138 项：136 通过、0 失败、2 项在线用例跳过；9 个运行时 JS 文件全部通过 `node --check`。1.8.0 适配验证在 E 盘隔离 `DSH_HOME` 中安装真实 DSH 0.4.0-rc.2，并用官方 `dsh plugin --profile web add` 安装 `dsh-api-limit-1.8.0.tgz`（无需版本豁免）；经无头 Microsoft Edge 从账号菜单进入「设置 → 模型 API 额度」完成 39 项检查：宿主服务商目录就绪、安装准入、四个页签、全局设置保存与回读、服务商配置持久化、侧栏弹层焦点往返、主区域导航、悬浮入口停靠右下且不遮挡宿主按钮及其快捷键、全流程 0 控制台错误与 0 未捕获异常；详见 [0.4.0-rc.2 适配验证记录](docs/testing/verification-dsh-0.4.0-rc.2.md)。1.7.0 扩展功能（真实非空账本、月历下钻、导出、千问设备码等）的验证记录见 [1.7.0 扩展验证记录](docs/testing/verification-usage-extensions-1.7.0.md)。隔离宿主未配置模型凭据，因此没有在该环境发起真实模型流式调用、渲染输入框停靠条或做在线余额账单对账；界面展示的金额是按内置参考价计算的估算值，不等同于实际账单。
 
 目录：
 
 ```
-index.js              # 宿主插件：服务、工具、设置与凭据
-providers.js          # 预设、HTTP、脚本沙箱
-plans.js              # Token Plan 预设与解析
-usage.js              # 模型用量账本、区间聚合、热力日历与估算花费
-client.js             # 设置页、服务商卡片、输入框额度行
+index.js              # 宿主插件：服务、工具、设置与凭据、用量/预算/月历/导出/千问授权 action
+providers.js          # 预设、HTTP（含代理 fake-IP 与凭据回显拦截）、脚本沙箱
+plans.js              # Token Plan 预设与解析（含 Z.ai、千问、Ark、宿主积分池元数据）
+adapters.js           # 宿主 DeepSeek 登录账户、Ark CLI 原生进程与 CreditBalance 积分包读取
+qianwen.js            # 千问个人版 PKCE 设备授权与只读订阅查询
+export.js             # CSV / JSON 白名单导出投影与公式注入防护
+usage.js              # 模型用量账本、预算、月历/按日聚合与估算花费
+client.js             # 设置页、服务商卡片、输入框/侧边栏额度、用量中心与各类入口
 cordis.patch.yml      # 插件包补丁
 docs/usage.md         # 详细使用说明
-tests/usage.test.mjs  # 计价、账本与区间统计离线回归
+tests/                # 单元、服务端、客户端渲染与扩展模块离线回归
 ```
 
 发布前检查：`node --check index.js client.js providers.js plans.js usage.js`、`npm test`、`npm pack --ignore-scripts` 并核对 SHA-256。

@@ -64,14 +64,15 @@ const openDesign = {
   },
 };
 
-test('eleven token plan providers are exposed with labels', () => {
-  assert.equal(PLAN_LIST.length, 11);
+test('fifteen token plan providers are exposed with labels', () => {
+  assert.equal(PLAN_LIST.length, 15);
   const ids = PLAN_LIST.map(item => item.id);
-  for (const id of ['kimi', 'zhipu', 'zhipuTeam', 'minimax', 'zenmux', 'volcengine', 'opencodeGo', 'commandCode', 'ollamaCloud', 'mimo', 'openDesign']) {
+  for (const id of ['kimi', 'zai', 'zhipu', 'zhipuTeam', 'minimax', 'zenmux', 'volcengine', 'opencodeGo', 'commandCode', 'ollamaCloud', 'mimo', 'openDesign', 'qianwen', 'arkCli', 'hostCredits']) {
     assert.ok(ids.includes(id), `missing ${id}`);
   }
   assert.equal(PLAN_LIST.filter(item => item.needsUrl).map(item => item.id).sort().join(','), 'volcengine,zenmux');
   assert.equal(PLAN_LIST.filter(item => item.needsWorkspace).map(item => item.id).join(','), 'openDesign');
+  assert.deepEqual(PLAN_LIST.filter(item => item.noCredential).map(item => item.id), ['qianwen', 'arkCli', 'hostCredits']);
 });
 
 test('openDesign reports remaining credits for every independent window in duration order', async () => {

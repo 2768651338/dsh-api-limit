@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
-import { baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, resolveApiQuery, QueryError } from './providers.js';
+import { assertNoCredentialEcho, baseUrlFromDescriptors, normalizeQuery, normalizeScript, queryScript, queryUsage, resolveApiQuery, QueryError } from './providers.js';
 import { normalizePlan, queryPlan, PLAN_LIST } from './plans.js';
 import { openDesignCredentialStatus, readVelaControlCredential } from './vela-auth.js';
-import { createUsageLedger, isValidDay, isValidLast, publicBucket, USAGE_RANGES, validateDayRecord, validateLastRecord } from './usage.js';
+import { budgetSummary, createUsageLedger, isValidDay, isValidLast, publicBucket, readBudgets, USAGE_RANGES, validateBudgets, validateDayRecord, validateLastRecord } from './usage.js';
+import { createQianwenService } from './qianwen.js';
+import { queryArkCodingPlan, queryDeepSeekHostAccount, queryHostCredits } from './adapters.js';
+import { cleanTitle, dailyCsv, EXPORT_SCHEMA_VERSION, sessionsCsv, usageJson } from './export.js';
 
 export const name = 'api-limit';
 export const inject = ['connection', 'llm', 'credentials', 'configEditor'];
@@ -139,6 +142,8 @@ function readSettings(config) {
     sidebarCurrentProviderOnly: config.sidebarCurrentProviderOnly === true,
     cardStyle: normalizeCardStyle(config.cardStyle),
     showUsagePill: config.showUsagePill !== false,
+    showSidebarLauncher: config.showSidebarLauncher !== false,
+    budgets: readBudgets(config.budgets),
   };
 }
 
@@ -235,6 +240,42 @@ export function apply(ctx, config = {}) {
   const usageLedger = createUsageLedger();
   let usageWrite = Promise.resolve();
   const usagePending = new Set();
+  const qianwenService = createQianwenService({ credentials: ctx.credentials, logger });
+
+  function accountClientMeta(raw) {
+    let version = process.env.DSH_CLIENT_VERSION || process.env.DSH_VERSION || '';
+    if (!version) {
+      try { version = ctx.get('clientModules')?.graph?.()?.release?.version ?? ''; } catch { version = ''; }
+    }
+    if (typeof version !== 'string' || !version.trim() || /[^\x21-\x7e]/.test(version.trim())) version = 'web';
+    const locale = typeof raw?.locale === 'string' && raw.locale.trim().length <= 64 ? raw.locale.trim() : 'zh-CN';
+    const offset = Number(raw?.timezoneOffsetSeconds);
+    const timezoneOffsetSeconds = Number.isInteger(offset) && Math.abs(offset) <= 86_400
+      ? offset : -new Date().getTimezoneOffset() * 60;
+    return { version: version.trim(), locale, timezoneOffsetSeconds };
+  }
+
+  function readSessionTitles() {
+    const map = new Map();
+    try {
+      const service = ctx.get('sessions');
+      if (typeof service?.list === 'function') {
+        const list = service.list();
+        for (const item of Array.isArray(list) ? list : []) {
+          const id = typeof item?.id === 'string' ? item.id : '';
+          if (id && typeof item?.title === 'string') map.set(id, cleanTitle(item.title));
+          if (map.size >= 5000) break;
+        }
+      } else if (typeof service?.list?.getSnapshot === 'function') {
+        for (const [key, row] of Object.entries(service.list.getSnapshot()?.byId ?? {})) {
+          if (typeof row?.title === 'string') map.set(row?.id || key, cleanTitle(row.title));
+        }
+      }
+    } catch (error) {
+      logger.warn('Could not read live session titles for export (%s)', error?.code ?? 'hostError');
+    }
+    return map;
+  }
 
   async function edit(mutate) {
     return ctx.configEditor.edit(entry, (current, inherited) => {
@@ -739,21 +780,33 @@ export function apply(ctx, config = {}) {
     return createHash('sha256').update(JSON.stringify(query)).digest('hex');
   }
 
-  async function run(provider, saved, signal, { persist = true } = {}) {
+  async function run(provider, saved, signal, { persist = true, clientMeta } = {}) {
+    let credential;
     try {
       const query = normalizeSaved(saved, provider);
-      const needsCredential = query.kind === 'plan' || query.kind === 'script' || query.auth !== 'none';
-      const credential = needsCredential ? await resolveCredential(provider, query) : undefined;
-      if (query.kind === 'plan' && query.preset === 'openDesign' && !credential) {
-        throw new QueryError('openDesignCredentialMissing');
-      }
       const timeout = settings.timeoutSeconds * 1000;
-      const result = query.kind === 'plan'
-        ? await queryPlan(query, credential, signal, timeout)
-        : query.kind === 'script'
-          ? await queryScript(query, credential, signal, timeout)
-          : await queryUsage(query, credential, signal, timeout);
+      let result;
+      if (query.preset === 'deepseekAccount') {
+        result = await queryDeepSeekHostAccount(() => ctx.get('deepseekAccount'), accountClientMeta(clientMeta));
+      } else if (query.kind === 'plan' && query.preset === 'hostCredits') {
+        result = await queryHostCredits(ctx.get('creditBalance'), provider);
+      } else if (query.kind === 'plan' && query.preset === 'arkCli') {
+        result = await queryArkCodingPlan(query, { timeoutMs: Math.min(timeout, 15_000) });
+      } else {
+        const needsCredential = query.kind === 'plan' || query.kind === 'script' || query.auth !== 'none';
+        credential = needsCredential ? await resolveCredential(provider, query) : undefined;
+        if (query.kind === 'plan' && query.preset === 'openDesign' && !credential) {
+          throw new QueryError('openDesignCredentialMissing');
+        }
+        result = query.kind === 'plan'
+          ? await queryPlan(query, credential, signal, timeout)
+          : query.kind === 'script'
+            ? await queryScript(query, credential, signal, timeout)
+            : await queryUsage(query, credential, signal, timeout);
+        if (credential && query.preset !== 'qianwen') assertNoCredentialEcho(result.metrics, credential);
+      }
       const stamped = { ...result, preset: query.preset, kind: query.kind ?? 'api', provider };
+      if (stamped.checkedAt === undefined) stamped.checkedAt = new Date().toISOString();
       if (persist) {
         failures.delete(provider);
         await remember(provider, stamped, querySourceId(query));
@@ -769,7 +822,8 @@ export function apply(ctx, config = {}) {
     await ready;
     if (!settings.enabled || settings.intervalMinutes === 0 || pending.size > 0) return;
     for (const [provider, saved] of routes) {
-      if (!saved) continue;
+      // Host-owned DeepSeek login balance is only queried on explicit user action.
+      if (!saved || saved.preset === 'deepseekAccount') continue;
       if (pending.has(provider)) continue;
       pending.add(provider);
       try {
@@ -814,7 +868,9 @@ export function apply(ctx, config = {}) {
         today: publicBucket(usage.totals.today),
         last: usage.last,
         day: publicBucket(usage.totals.today),
+        budgets: budgetSummary(usage.totals.today, usage.totals.month, settings.budgets),
       },
+      budgets: budgetSummary(usage.totals.today, usage.totals.month, settings.budgets),
     };
   }
 
@@ -871,9 +927,18 @@ export function apply(ctx, config = {}) {
         : input.sidebarCurrentProviderOnly === true;
       const cardStyle = input.cardStyle === undefined ? settings.cardStyle : normalizeCardStyle(input.cardStyle);
       const showUsagePill = input.showUsagePill === undefined ? settings.showUsagePill : input.showUsagePill !== false;
-      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display, dockPosition, sidebarCurrentProviderOnly, cardStyle, showUsagePill }));
+      const showSidebarLauncher = input.showSidebarLauncher === undefined
+        ? settings.showSidebarLauncher
+        : input.showSidebarLauncher !== false;
+      let budgets = settings.budgets;
+      if (input.budgets !== undefined) {
+        try { budgets = validateBudgets(input.budgets); } catch { throw new QueryError('invalidBudget'); }
+      }
+      await edit(current => ({ ...current, enabled, timeoutSeconds, intervalMinutes, historyRetentionDays, showUnconfigured, display, dockPosition, sidebarCurrentProviderOnly, cardStyle, showUsagePill, showSidebarLauncher, budgets }));
       await pruneHistory();
       schedule();
+      logger.info('Global settings updated (budget currency=%s, daily=%s, monthly=%s, sidebarLauncher=%s)',
+        budgets.currency, budgets.daily ?? 'off', budgets.monthly ?? 'off', showSidebarLauncher ? 'on' : 'off');
       return { settings };
     }
     if (input.action === 'saveAlert') {
@@ -914,7 +979,59 @@ export function apply(ctx, config = {}) {
       if (!USAGE_RANGES.includes(range)) throw new QueryError('invalidRequest');
       const usage = usageLedger.snapshot(range);
       usage.providerNames = Object.fromEntries(ctx.llm.listProviders().map(({ id, name: title }) => [id, title]));
+      usage.budgets = budgetSummary(usage.totals.today, usage.totals.month, settings.budgets);
       return { usage, settings };
+    }
+    if (input.action === 'usageMonth') {
+      const fallbackMonth = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 7);
+      const monthKey = input.month === undefined ? fallbackMonth : input.month;
+      const monthData = usageLedger.monthView(monthKey);
+      if (!monthData) throw new QueryError('invalidMonth');
+      return {
+        monthData,
+        providerNames: Object.fromEntries(ctx.llm.listProviders().map(({ id, name: title }) => [id, title])),
+        settings,
+      };
+    }
+    if (input.action === 'usageDay') {
+      const day = usageLedger.dayDetail(input.date);
+      if (!day) throw new QueryError('invalidDay');
+      return {
+        day,
+        providerNames: Object.fromEntries(ctx.llm.listProviders().map(({ id, name: title }) => [id, title])),
+      };
+    }
+    if (input.action === 'exportUsage') {
+      const format = input.format;
+      if (!['dailyCsv', 'sessionsCsv', 'json'].includes(format)) throw new QueryError('invalidRequest');
+      const range = input.range === undefined ? 'all' : input.range;
+      if (!USAGE_RANGES.includes(range)) throw new QueryError('invalidRequest');
+      const exported = usageLedger.exportData(range);
+      const titles = readSessionTitles();
+      const stamp = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+      const base = `dsh-api-limit-${range}-${stamp}`;
+      logger.info('Usage export generated (%s, range=%s, days=%d, sessions=%d)', format, range, exported.days.length, exported.sessions.length);
+      if (format === 'dailyCsv') {
+        return { download: { filename: `${base}-daily.csv`, mime: 'text/csv;charset=utf-8', content: dailyCsv(exported.days) } };
+      }
+      if (format === 'sessionsCsv') {
+        return { download: { filename: `${base}-sessions.csv`, mime: 'text/csv;charset=utf-8', content: sessionsCsv(exported.sessions, titles) } };
+      }
+      const usage = usageLedger.snapshot(range);
+      const payload = usageJson({
+        days: exported.days, sessions: exported.sessions, totals: usage.totals,
+        budgets: budgetSummary(usage.totals.today, usage.totals.month, settings.budgets),
+        prices: usage.prices, titles,
+      });
+      return {
+        download: {
+          filename: `${base}.json`, mime: 'application/json;charset=utf-8',
+          content: JSON.stringify(payload, null, 2), schemaVersion: EXPORT_SCHEMA_VERSION,
+        },
+      };
+    }
+    if (input.action === 'qianwenAuth') {
+      return { auth: await qianwenService.run(typeof input.op === 'string' ? input.op : 'status', signal) };
     }
     if (input.action === 'openDesignAuth') {
       return { auth: openDesignCredentialStatus() };
@@ -978,7 +1095,7 @@ export function apply(ctx, config = {}) {
     if (!saved) throw new QueryError('notConfigured');
     pending.add(provider);
     try {
-      const result = await run(provider, saved, signal, { persist: !trial });
+      const result = await run(provider, saved, signal, { persist: !trial, clientMeta: input.clientMeta });
       if (!trial) logger.info('Usage query succeeded for %s (%s)', provider, result.preset);
       return {
         result,
@@ -1003,11 +1120,17 @@ export function apply(ctx, config = {}) {
   const dispose = ctx.connection.fetch.register({
     path: '/api/dsh-api-limit', methods: ['POST'], requestBody: 'streaming',
     async fetch(request) {
+      let action = 'unknown';
+      let target = '-';
       try {
-        return response(await dispatch(await readInput(request), request.signal));
+        const input = await readInput(request);
+        if (typeof input.action === 'string' && /^[A-Za-z]{1,32}$/.test(input.action)) action = input.action;
+        if (typeof input.provider === 'string' && input.provider.length <= 120) target = input.provider;
+        else if (typeof input.op === 'string' && /^[A-Za-z]{1,20}$/.test(input.op)) target = input.op;
+        return response(await dispatch(input, request.signal));
       } catch (error) {
         const failure = error instanceof QueryError ? error : new QueryError('hostError', 500);
-        logger.warn('Usage request failed (%s, %d)', failure.code, failure.status);
+        logger.warn('Usage request failed (action=%s, target=%s, code=%s, status=%d)', action, target, failure.code, failure.status);
         return response({ error: failure.code, upstreamStatus: failure.upstreamStatus, detail: failure.detail }, failure.status);
       }
     },
@@ -1019,6 +1142,7 @@ export function apply(ctx, config = {}) {
     disposed = true;
     clearInterval(timer);
     dispose();
+    qianwenService.cancel();
     if (typeof offStream === 'function') offStream();
     await ready.catch(() => {});
     await Promise.allSettled([...usagePending]);

@@ -35,6 +35,7 @@ async function load(services = {}, reactOverride) {
   const react = reactOverride ?? profileRequire('react');
   const mod = definition.factory(id => {
     if (id === 'react') return react;
+    if (id === 'react-dom') return profileRequire('react-dom');
     throw new Error(`unexpected require ${id}`);
   });
   const registered = {};
@@ -44,11 +45,17 @@ async function load(services = {}, reactOverride) {
       inject(name, factory) {
         assert.ok([
          'settings.section', 'conversation.composer.dock', 'conversation.input.dock',
-           'sidebar.footer.action',
+           'sidebar.footer.action', 'main', 'shell.overlay', 'sidebar.panellist',
         ].includes(name), name);
         factory();
       },
-      register(description, component) { registered[description.name] = { description, component }; return () => {}; },
+      register(description, component) {
+        const key = description.key ?? description.id;
+        const entry = { description, component };
+        if (!registered[description.name]) registered[description.name] = entry;
+        if (key !== undefined) registered[`${description.name}:${key}`] = entry;
+        return () => {};
+      },
     },
   });
   return { react, registered, mod };
@@ -217,7 +224,7 @@ render('client only requests the slots service', async () => {
 render('action colors stay readable in both themes without inheriting the near-white host brand', async () => {
   const { mod } = await load();
   const { styles, STYLE_VERSION } = mod.__testing;
-  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.8');
+  assert.equal(STYLE_VERSION, 'dsh-api-limit@1.0.9');
   const action = cssToken(styles, 'action');
   const hover = cssToken(styles, 'action-hover');
   const active = cssToken(styles, 'action-active');
@@ -374,6 +381,20 @@ render('the dock resolves the session itself when 0.3.0 passes no owner props', 
   };
   const live = await load({ sessions });
   assert.equal(live.mod.__testing.readCurrentSessionId(), 'session-live');
+  assert.equal(live.mod.__testing.sessionIdFromProps({ session: { sessionId: 'zone-session' }, input: {} }), 'zone-session');
+  assert.equal(live.mod.__testing.sessionIdFromProps({ sessionId: 'direct-session' }), 'direct-session');
+  assert.equal(live.mod.__testing.sessionIdFromProps({}), null);
+  const both = await load({
+    sessions: {
+      list: {
+        getSnapshot: () => ({
+          byId: { 'session-live': { id: 'session-live', retainedBy: { mainView: 1 } } },
+          current: 'stale-current',
+        }),
+      },
+    },
+  });
+  assert.equal(both.mod.__testing.readCurrentSessionId(), 'session-live');
   const legacy = await load({ sessions: { list: { getSnapshot: () => ({ current: 'legacy-current' }) } } });
   assert.equal(legacy.mod.__testing.readCurrentSessionId(), 'legacy-current');
   const bare = await load({});
@@ -897,4 +918,139 @@ render('usage panel loading state is explicit and the quick pill renders in comp
   }));
   assert.match(unpriced, /未计价/);
   assert.equal(renderToStaticMarkup(react.createElement(UsagePill, { brief: { today: { calls: 0 }, last: null } })), '');
+});
+
+render('sidebar launcher can be hidden without breaking the sidebar quota card', async () => {
+  const { react, mod } = await load();
+  const { renderToStaticMarkup } = profileRequire('react-dom/server');
+  const { setSidebarLauncherVisible } = mod.__testing;
+  try {
+    setSidebarLauncherVisible(true);
+    const visible = renderToStaticMarkup(react.createElement(mod.__testing.SidebarDock, { surface: 'sidebar' }));
+    assert.match(visible, /class="dshal-launcher"/);
+    assert.match(visible, /用量 \/ 余额/);
+
+    setSidebarLauncherVisible(false);
+    const hidden = renderToStaticMarkup(react.createElement(mod.__testing.SidebarDock, { surface: 'sidebar' }));
+    assert.doesNotMatch(hidden, /class="dshal-launcher"/);
+    assert.doesNotMatch(hidden, /用量 \/ 余额/);
+  } finally {
+    setSidebarLauncherVisible(true);
+  }
+});
+
+function fakeReactFor(realReact, values) {
+  let index = 0;
+  return {
+    ...realReact,
+    useState(initial) {
+      const value = values[index++];
+      return [value === undefined ? (typeof initial === 'function' ? initial() : initial) : value, () => {}];
+    },
+    useEffect() {},
+  };
+}
+
+render('unsaved-change detection compares structure and normalizes alert empties', async () => {
+  const { mod } = await load();
+  const { stableEqual, alertKey, hasUnsavedChanges, confirmDiscardUnsaved, unsavedGuards } = mod.__testing;
+  assert.equal(stableEqual({ a: 1, b: { c: 2 } }, { b: { c: 2 }, a: 1 }), true);
+  assert.equal(stableEqual({ a: 1, b: undefined }, { a: 1 }), true);
+  assert.equal(stableEqual([1, 2], [1, 2]), true);
+  assert.equal(stableEqual([1, 2], [2, 1]), false);
+  assert.equal(stableEqual({ a: 1 }, { a: 2 }), false);
+  assert.equal(stableEqual(5, '5'), false);
+  assert.equal(alertKey({ balanceThreshold: null, balanceUnit: '', planPercent: '' }),
+    alertKey({ balanceThreshold: '', balanceUnit: '', planPercent: null }));
+  assert.equal(alertKey({ balanceThreshold: 5, balanceUnit: 'USD', planPercent: 10 }),
+    alertKey({ balanceThreshold: '5', balanceUnit: 'USD', planPercent: '10' }));
+  assert.notEqual(alertKey({ balanceThreshold: 5, balanceUnit: 'USD', planPercent: 10 }),
+    alertKey({ balanceThreshold: 6, balanceUnit: 'USD', planPercent: 10 }));
+
+  assert.equal(hasUnsavedChanges(), false);
+  const prevConfirm = globalThis.window.confirm;
+  try {
+    globalThis.window.confirm = () => false;
+    assert.equal(confirmDiscardUnsaved(), true, 'no guard registered means no prompt');
+    const guard = () => true;
+    unsavedGuards.add(guard);
+    try {
+      assert.equal(hasUnsavedChanges(), true);
+      assert.equal(confirmDiscardUnsaved(), false, 'cancel on confirm blocks leaving');
+      globalThis.window.confirm = () => true;
+      assert.equal(confirmDiscardUnsaved(), true, 'accept on confirm allows leaving');
+    } finally {
+      unsavedGuards.delete(guard);
+    }
+    assert.equal(hasUnsavedChanges(), false);
+  } finally {
+    if (prevConfirm === undefined) delete globalThis.window.confirm;
+    else globalThis.window.confirm = prevConfirm;
+  }
+});
+
+render('global settings prominently warn about unsaved changes and emphasize the save button', async () => {
+  const realReact = profileRequire('react');
+  const { renderToStaticMarkup } = profileRequire('react-dom/server');
+  const baseline = { enabled: true, timeoutSeconds: 10, intervalMinutes: 30, showUsagePill: true, showSidebarLauncher: true };
+  const dirtyState = { ...baseline, intervalMinutes: 15 };
+  const { mod } = await load({}, fakeReactFor(realReact, [dirtyState, '', false, baseline]));
+  const dirty = renderToStaticMarkup(realReact.createElement(mod.__testing.Settings, { onSettings() {} }));
+  assert.match(dirty, /id="dshal-global-dirty"/);
+  assert.match(dirty, /data-unsaved="true"/);
+  assert.match(dirty, /未保存：全局设置/);
+  assert.match(dirty, /请点击「保存设置」后才会生效/);
+  assert.match(dirty, /dshal-dirty-save/);
+  assert.match(dirty, /data-dirty="true"/);
+  assert.match(dirty, /aria-describedby="dshal-global-dirty"/);
+  assert.match(dirty, /保存设置（有未保存改动）/);
+
+  const clean = await load({}, fakeReactFor(realReact, [baseline, '已保存。', false, baseline]));
+  const cleanMarkup = renderToStaticMarkup(realReact.createElement(clean.mod.__testing.Settings, { onSettings() {} }));
+  assert.doesNotMatch(cleanMarkup, /dshal-global-dirty/);
+  assert.doesNotMatch(cleanMarkup, /未保存：全局设置/);
+  assert.match(cleanMarkup, /已保存。/);
+});
+
+render('provider route warns separately for unsaved query config and unsaved alert thresholds', async () => {
+  const realReact = profileRequire('react');
+  const { renderToStaticMarkup } = profileRequire('react-dom/server');
+  const savedQuery = { kind: 'api', preset: 'deepseek', auth: 'bearer', ref: '' };
+  const draft = { ...savedQuery, preset: 'custom', url: 'https://quota.example.com/api/balance', unit: 'USD', paths: { remaining: '/balance' } };
+  const savedAlert = { balanceThreshold: null, balanceUnit: '', planPercent: null };
+  const alert = { balanceThreshold: 5, balanceUnit: 'USD', planPercent: 10 };
+  const values = [];
+  values[0] = draft;
+  values[1] = true;
+  values[7] = alert;
+  values[11] = false; // loading
+  values[15] = savedQuery;
+  values[16] = savedAlert;
+  const { mod } = await load({}, fakeReactFor(realReact, values));
+  const markup = renderToStaticMarkup(realReact.createElement(mod.__testing.Route, {
+    provider: { id: 'deepseek', name: 'DeepSeek', refs: [], reuseUrl: '' }, plans: [],
+    settings: { enabled: true },
+  }));
+  assert.match(markup, /id="dshal-route-dirty"/);
+  assert.match(markup, /未保存：查询配置/);
+  assert.match(markup, /保存（有未保存改动）/);
+  assert.match(markup, /aria-describedby="dshal-route-dirty"/);
+  assert.match(markup, /id="dshal-alert-dirty"/);
+  assert.match(markup, /未保存：额度阈值预警/);
+  assert.match(markup, /保存预警（有未保存改动）/);
+  assert.match(markup, /aria-describedby="dshal-alert-dirty"/);
+
+  const cleanValues = [];
+  cleanValues[0] = savedQuery;
+  cleanValues[1] = true;
+  cleanValues[7] = savedAlert;
+  cleanValues[11] = false;
+  cleanValues[15] = savedQuery;
+  cleanValues[16] = savedAlert;
+  const clean = await load({}, fakeReactFor(realReact, cleanValues));
+  const cleanMarkup = renderToStaticMarkup(realReact.createElement(clean.mod.__testing.Route, {
+    provider: { id: 'deepseek', name: 'DeepSeek', refs: [], reuseUrl: '' }, plans: [],
+    settings: { enabled: true },
+  }));
+  assert.doesNotMatch(cleanMarkup, /dshal-route-dirty|dshal-alert-dirty|未保存：/);
 });

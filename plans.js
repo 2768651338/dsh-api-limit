@@ -1,5 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { endpoint, readJson, QueryError } from './providers.js';
+import { QIANWEN_CREDENTIAL_REF, queryQianwenPersonalPlan } from './qianwen.js';
+import { validateArkCliOptions } from './adapters.js';
 
 const percent = (label, value, resetAt) => ({ key: 'planWindow', label, value, unit: '%', scope: 'plan', resetAt });
 const amount = (label, value, unit, resetAt) => ({ key: 'planWindow', label, value, unit, scope: 'plan', resetAt });
@@ -42,6 +44,41 @@ function windowName(item, fallback) {
   const raw = item?.window ?? item?.name ?? item?.type ?? item?.period ?? item?.dur;
   return typeof raw === 'string' && raw.length <= 40 ? raw : fallback;
 }
+
+function ratioWindow(item, label) {
+  const ratio = number(item?.used_ratio);
+  if (ratio === undefined || ratio < 0 || ratio > 1) return null;
+  return percent(label, Number((100 - ratio * 100).toFixed(1)), iso(item?.reset_time ?? item?.resetTime));
+}
+
+function zhipuWindowLabel(item, used) {
+  const unit = number(item?.unit);
+  const count = number(item?.number);
+  if (unit !== undefined && count !== undefined && count > 0) {
+    const minutes = unit === 5 ? count : unit === 3 ? count * 60 : unit === 1 ? count * 24 * 60 : unit === 6 ? count * 7 * 24 * 60 : null;
+    if (minutes !== null) {
+      if (minutes <= 360) return '5 小时窗口';
+      if (minutes >= 7 * 24 * 60) return '周额度';
+      if (minutes >= 24 * 60) return `${Math.round(minutes / 1440)} 天窗口`;
+    }
+  }
+  return used >= 80 ? '周额度（已用较高）' : '令牌额度';
+}
+
+function zhipuLimits(data) {
+  const limits = (data?.data?.limits ?? data?.limits ?? []).filter(item => {
+    const type = typeof item?.type === 'string' ? item.type.toUpperCase() : '';
+    return type === 'TOKENS_LIMIT' || type === 'CREDIT_LIMIT';
+  });
+  if (!limits.length) return null;
+  const tiers = limits.map(item => {
+    const used = number(item?.percentage) ?? 0;
+    return percent(zhipuWindowLabel(item, used), Number((100 - used).toFixed(2)), iso(item?.nextResetTime ?? item?.next_reset_time));
+  });
+  return { metrics: tiers };
+}
+
+const OPENCODE_GO_INFERENCE_URL = 'https://opencode.ai/inference/go/v1/usage';
 
 const OPEN_DESIGN_API = 'https://amr-api.open-design.ai/api/v1';
 const OPEN_DESIGN_WORKSPACE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -136,29 +173,35 @@ export const PLAN_PRESETS = {
     label: 'Kimi For Coding', category: 'tokenPlan', auth: 'bearer',
     url: 'https://api.kimi.com/coding/v1/usages',
     parse(data) {
+      const body = data?.data ?? data;
+      const managed = body?.usages && !Array.isArray(body.usages) ? body.usages : null;
+      const managedTiers = managed ? [
+        ratioWindow(managed.limit_5h, '5 小时窗口'),
+        ratioWindow(managed.limit_7d, '每周窗口'),
+        ratioWindow(managed.limit_month_total, '每月窗口'),
+      ].filter(Boolean) : [];
+      const named = new Set(managedTiers.map(item => item.label));
+      const legacyTiers = [
+        ...windows(body?.limits, item => windowName(item, '限额窗口')),
+        ...windows(body?.usages, item => windowName(item, '限额外窗口')),
+        ...windows(body?.usage ? [body.usage] : [], () => '5 小时窗口'),
+      ].filter(item => !named.has(item.label));
       const tiers = [
-        ...windows(data?.limits, item => windowName(item, '限额窗口')),
-        ...windows(data?.usages, item => windowName(item, '限额外窗口')),
-        ...windows(data?.usage ? [data.usage] : [], () => '5 小时窗口'),
+        ...managedTiers,
+        ...legacyTiers,
       ];
       return tiers.length ? { metrics: tiers } : null;
     },
   },
+  zai: {
+    label: 'Z.ai GLM Coding Plan（国际站）', category: 'tokenPlan', auth: 'raw',
+    url: 'https://api.z.ai/api/monitor/usage/quota/limit',
+    parse: zhipuLimits,
+  },
   zhipu: {
     label: 'Zhipu GLM (智谱)', category: 'tokenPlan', auth: 'raw',
     url: 'https://open.bigmodel.cn/api/monitor/usage/quota/limit',
-    parse(data) {
-      const limits = (data?.data?.limits ?? data?.limits ?? []).filter(item => {
-        const type = typeof item?.type === 'string' ? item.type.toUpperCase() : '';
-        return type === 'TOKENS_LIMIT' || type === 'CREDIT_LIMIT';
-      });
-      if (!limits.length) return null;
-      const tiers = limits.map(item => {
-        const used = number(item?.percentage) ?? 0;
-        return percent(used >= 80 ? '周额度（已用较高）' : '令牌额度', Number((100 - used).toFixed(2)), iso(item?.nextResetTime));
-      });
-      return { metrics: tiers };
-    },
+    parse: zhipuLimits,
   },
   zhipuTeam: {
     label: 'Zhipu GLM Team (智谱团队)', category: 'tokenPlan', auth: 'raw', team: true,
@@ -210,9 +253,13 @@ export const PLAN_PRESETS = {
       const tiers = [];
       for (const [key, value] of Object.entries(usage ?? {})) {
         if (!value || typeof value !== 'object') continue;
-        const used = number(value.percent);
+        const used = number(value.percent ?? value.usagePercent ?? value.usedPercent ?? value.percentage);
         if (used === undefined) continue;
-        tiers.push(percent(windowName(value, key), Number((100 - used).toFixed(2)), iso(value.resetsAt)));
+        const resetSeconds = number(value.resetInSec ?? value.resetInSeconds);
+        const resetAt = resetSeconds !== undefined && resetSeconds >= 0
+          ? new Date(Date.now() + resetSeconds * 1000).toISOString()
+          : iso(value.resetsAt ?? value.resetAt);
+        tiers.push(percent(windowName(value, key), Number((100 - used).toFixed(2)), resetAt));
       }
       return tiers.length ? { metrics: tiers } : null;
     },
@@ -319,11 +366,27 @@ export const PLAN_PRESETS = {
       return parseOpenDesignPreflight(data, query.workspaceId);
     },
   },
+  qianwen: {
+    label: '千问 Token Plan 个人版', category: 'tokenPlan', auth: 'qianwenOAuth', noCredential: true, oauth: true,
+    url: '',
+    parse: null,
+  },
+  arkCli: {
+    label: '火山方舟 Coding Plan（Ark CLI）', category: 'tokenPlan', auth: 'localCli', noCredential: true, needsArk: true,
+    url: '',
+    parse: null,
+  },
+  hostCredits: {
+    label: '宿主账号池积分（CreditBalance）', category: 'tokenPlan', auth: 'hostService', noCredential: true,
+    url: '',
+    parse: null,
+  },
 };
 
 export const PLAN_LIST = Object.entries(PLAN_PRESETS).map(([id, item]) => ({
   id, label: item.label, needsUrl: Boolean(item.needsUrl), needsIds: Boolean(item.team),
-  needsWorkspace: Boolean(item.workspace),
+  needsWorkspace: Boolean(item.workspace), noCredential: Boolean(item.noCredential),
+  needsArk: Boolean(item.needsArk), oauth: Boolean(item.oauth),
 }));
 
 function volcengineHeaders(url, credential) {
@@ -396,6 +459,23 @@ export function normalizePlan(input) {
   if (!plan) throw new QueryError('invalidQuery');
   const ref = typeof input.ref === 'string' ? input.ref.trim() : '';
   if (ref && !/^[A-Za-z0-9_][A-Za-z0-9_./:-]{0,127}$/.test(ref)) throw new QueryError('invalidCredentialRef');
+  if (plan.noCredential) {
+    if (plan.oauth) return { kind: 'plan', preset, ref: QIANWEN_CREDENTIAL_REF };
+    if (plan.needsArk) {
+      try {
+        validateArkCliOptions(typeof input.arkExecutable === 'string' ? input.arkExecutable.trim() : '', String(input.arkProfile ?? '').trim());
+      } catch (error) {
+        if (error instanceof QueryError) throw error;
+        throw new QueryError('arkCliNotConfigured', 400);
+      }
+      return {
+        kind: 'plan', preset, ref: '',
+        arkExecutable: input.arkExecutable.trim(),
+        arkProfile: String(input.arkProfile).trim(),
+      };
+    }
+    return { kind: 'plan', preset, ref: '' };
+  }
   if (plan.team) {
     const orgId = typeof input.orgId === 'string' ? input.orgId.trim() : '';
     const projectId = typeof input.projectId === 'string' ? input.projectId.trim() : '';
@@ -420,6 +500,16 @@ export function normalizePlan(input) {
 export async function queryPlan(query, credential, parentSignal, timeoutMs = 12_000, httpGet = readJson) {
   const plan = PLAN_PRESETS[query.preset];
   if (!plan) throw new QueryError('invalidQuery');
+  if (query.preset === 'qianwen') {
+    try {
+      const parsed = await queryQianwenPersonalPlan(credential, { timeoutMs });
+      return { metrics: parsed.metrics, checkedAt: new Date().toISOString() };
+    } catch (error) {
+      if (error instanceof QueryError) throw error;
+      throw new QueryError(typeof error?.code === 'string' ? error.code : 'qianwenUnavailable', 502);
+    }
+  }
+  if (plan.noCredential || !plan.parse) throw new QueryError('invalidQuery');
   if (!credential || !credentialPattern.test(credential)) throw new QueryError('missingCredential');
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline;
@@ -437,7 +527,15 @@ export async function queryPlan(query, credential, parentSignal, timeoutMs = 12_
     endpoint(url, true);
     const headers = planHeaders(query.preset, credential, effectiveQuery);
     const fetchJson = next => httpGet(endpoint(next, true), headers, signal);
-    const data = await httpGet(endpoint(url, true), { Accept: 'application/json', 'Accept-Encoding': 'identity', ...headers }, signal);
+    let data;
+    try {
+      data = await httpGet(endpoint(url, true), { Accept: 'application/json', 'Accept-Encoding': 'identity', ...headers }, signal);
+    } catch (error) {
+      const retryable404 = query.preset === 'opencodeGo' && error instanceof QueryError
+        && error.code === 'upstreamStatus' && [404, 405].includes(error.upstreamStatus);
+      if (!retryable404) throw error;
+      data = await httpGet(endpoint(OPENCODE_GO_INFERENCE_URL, true), { Accept: 'application/json', 'Accept-Encoding': 'identity', ...headers }, signal);
+    }
     return { ...(await parsePlan(query.preset, data, fetchJson, effectiveQuery)), checkedAt: new Date().toISOString() };
   } catch (error) {
     if (plan.auth === 'controlKey' && error instanceof QueryError && error.code === 'upstreamStatus'

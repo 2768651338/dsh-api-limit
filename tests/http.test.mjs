@@ -184,9 +184,10 @@ test('providers action returns token plan list, reusable credential names and de
   const app = harness();
   const { status, body } = await app.call({ action: 'providers' });
   assert.equal(status, 200);
-  assert.equal(body.plans.length, 11);
+  assert.equal(body.plans.length, 15);
   assert.deepEqual(body.plans.find(plan => plan.id === 'openDesign'), {
     id: 'openDesign', label: 'OpenDesign', needsUrl: false, needsIds: false, needsWorkspace: true,
+    noCredential: false, needsArk: false, oauth: false,
   });
   assert.deepEqual(body.providers, [{
     id: 'deepseek', name: 'DeepSeek', refs: ['DEEPSEEK_API_KEY'],
@@ -198,6 +199,8 @@ test('providers action returns token plan list, reusable credential names and de
     historyRetentionDays: 30,
     showUnconfigured: true,
     showUsagePill: true,
+    showSidebarLauncher: true,
+    budgets: { currency: 'CNY', daily: null, monthly: null },
     dockPosition: 'auto',
     sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
@@ -326,6 +329,8 @@ test('overview lists only configured providers and starts without cached values'
     historyRetentionDays: 30,
     showUnconfigured: true,
     showUsagePill: true,
+    showSidebarLauncher: true,
+    budgets: { currency: 'CNY', daily: null, monthly: null },
     dockPosition: 'auto',
     sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
@@ -821,6 +826,8 @@ test('settings are clamped and persisted', async () => {
     historyRetentionDays: 30,
     showUnconfigured: true,
     showUsagePill: true,
+    showSidebarLauncher: true,
+    budgets: { currency: 'CNY', daily: null, monthly: null },
     dockPosition: 'auto',
     sidebarCurrentProviderOnly: false,
     cardStyle: 'list',
@@ -1114,4 +1121,20 @@ test('querying a template without a base URL explains what is missing', async ()
   const { status, body } = await app.call({ action: 'query', provider: 'deepseek' });
   assert.equal(status, 400);
   assert.equal(body.error, 'missingEndpoint');
+});
+
+test('sidebar launcher visibility persists and hiding it keeps the usage ledger readable', async () => {
+  const app = harness();
+  assert.equal((await app.call({ action: 'providers' })).body.settings.showSidebarLauncher, true);
+  const saved = await app.call({ action: 'saveSettings', showSidebarLauncher: false });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.settings.showSidebarLauncher, false);
+  assert.equal((await app.call({ action: 'overview' })).body.settings.showSidebarLauncher, false);
+  const usage = await app.call({ action: 'usage', range: '7d' });
+  assert.equal(usage.status, 200);
+  assert.ok(usage.body.usage.totals);
+  const restored = await app.call({ action: 'saveSettings', enabled: true });
+  assert.equal(restored.body.settings.showSidebarLauncher, false, 'omitting the field preserves the saved choice');
+  const shown = await app.call({ action: 'saveSettings', showSidebarLauncher: true });
+  assert.equal(shown.body.settings.showSidebarLauncher, true);
 });
