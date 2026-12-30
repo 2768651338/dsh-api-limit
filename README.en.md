@@ -76,6 +76,8 @@ Requires DeepSeek Harness on desktop or web with a host version matching `>=0.4.
 
 While the plugin is enabled, new model stream calls are recorded automatically without configuring a balance preset per provider. Open **Settings → 模型 API 额度 → 用量与花费** to inspect:
 
+![Usage & Spend](assets/usage-light.png)
+
 - **Overview and ranges**: today, this month, all time and the selected range (last 7 days, last 30 days, this month, all) with calls, total tokens, cache hit rate and estimated spend. Days are bucketed in Beijing time (UTC+8).
 - **12-week heatmap and daily trend**: token activity per day plus a switchable token / estimated-cost trend.
 - **Breakdowns**: by model, provider or session, with calls, tokens, peak/off-peak calls and estimated cost. Up to 20 sessions are listed, using existing DSH session titles when available.
@@ -144,6 +146,8 @@ Any JSON endpoint can be parsed with a script, whose returned fields map to bala
 Field toggles affect the quick quota display (both the dock line and sidebar cards, whether list or circular-percentage style); the hover breakdown stays complete. With every field off and an existing result, the display shows "暂无显示字段". A sidebar card can be collapsed with its top-right button to keep only the provider name and any alert; the collapsed state is remembered locally.
 
 Circular percentages first show percentage windows returned by the provider. For amounts in the same quota bucket, unit and scope, conversion requires an unambiguous match: remaining ÷ limit is preferred; otherwise (limit − used) ÷ limit or balance ÷ (balance + used) may be used. Duplicate, cross-unit, cross-scope or denominator-less amounts are never guessed and remain in the detail rows. Percentages are shown with at most two decimals; the ring fill is capped at one full circle.
+
+![Sidebar ring quota cards and usage spend](assets/sidebar-light.png)
 
 ### History, alerts and overview
 
